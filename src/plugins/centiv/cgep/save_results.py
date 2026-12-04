@@ -165,6 +165,7 @@ def saveVarParDualsCsv(model: pyo.ConcreteModel, results_folder: str):
         "EqualAnnualExportImportCon",  # cross-border lines *
         "EqualWinterExportImportCon",  # cross-border lines *
         "CO2Limit",  # CO2 emissions *
+        "HydroReserveCon",  # Swiss hydro reserve floor, see hydro_reserve.py
 
         # "storage_soc_limit",
         # "lineATClimit",

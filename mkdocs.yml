@@ -120,6 +120,7 @@ nav:
       - upload_res_data: reference/plugins/upload_res_data.md
       - update_inv_costs: reference/plugins/update_inv_costs.md
       - update_ntc: reference/plugins/update_ntc.md
+      - fix_installed_capacity: reference/plugins/fix_installed_capacity.md
       - centiv: reference/plugins/centiv.md
       - update_investments: reference/plugins/update_investments.md
       - postprocess: reference/plugins/postprocess.md

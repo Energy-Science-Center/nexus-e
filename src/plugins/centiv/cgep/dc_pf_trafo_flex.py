@@ -2,6 +2,8 @@ from pyomo.environ import *
 import numpy as np
 import math 
 
+from .target_constraint import target_inequality
+
 class DC_PowerFlow_TrafoFlex(object):
     """
     Class for DC power flow model with flexible load shifting capabilities.
@@ -492,15 +494,15 @@ class DC_PowerFlow_TrafoFlex(object):
         if res_target == 0:
             constraintRule = lambda m: Constraint.Skip
         else:
-            constraintRule = lambda m: (
+            constraintRule = lambda m: target_inequality(
                     (sum(m.PowerGenerated[g, t] * tpResolution for g in GENS_biomass_and_geothermal for t in self.model.TimePeriods)
                      + sum(m.PowerProductionRES[g, t] * m.CandCapacityNonDisp[g] * tpResolution for g in GENS_candidates
                            for t in self.model.TimePeriods)
                      + sum(m.PowerProductionPV[g, t] * tpResolution for g in GENS_PV_existing for t in
                            self.model.TimePeriods)
                      + sum(m.PowerProductionWind[g, t] * tpResolution for g in GENS_wind_existing for t in
-                           self.model.TimePeriods))
-                    >= (res_target / baseMVA))
+                           self.model.TimePeriods)),
+                    res_target / baseMVA, "RES target", baseMVA)
             # PowerGenerated is the actual generation. PowerProduction is the potential generation. PowerGenerated for PV from DistIv corresponds to the potential generation.
             # RES target is reduced by the DistIv injections
         self.model.RESConDistIv = Constraint(rule=constraintRule)
@@ -518,15 +520,15 @@ class DC_PowerFlow_TrafoFlex(object):
         if res_target == 0:
             constraintRule = lambda m: Constraint.Skip
         else:
-            constraintRule = lambda m: (
+            constraintRule = lambda m: target_inequality(
                     (sum(m.PowerGenerated[g, t] * tpResolution for g in GENS_biomass_and_geothermal for t in self.model.TimePeriods)
                      + sum(m.PowerProductionRES[g, t] * m.CandCapacityNonDisp[g] * tpResolution for g in GENS_candidates
                            for t in self.model.TimePeriods)
                      + sum(m.PowerProductionPV[g, t] * tpResolution for g in GENS_PV_existing for t in
                            self.model.TimePeriods)
                      + sum(m.PowerProductionWind[g, t] * tpResolution for g in GENS_wind_existing for t in
-                           self.model.TimePeriods))
-                    >= (res_target / baseMVA))
+                           self.model.TimePeriods)),
+                    res_target / baseMVA, "RES target", baseMVA)
             # PowerGenerated is the actual generation. PowerProduction is the potential generation. PowerGenerated for PV from DistIv corresponds to the potential generation.
             # RES target is reduced by the DistIv injections
         self.model.RESCon = Constraint(rule=constraintRule)
@@ -544,7 +546,7 @@ class DC_PowerFlow_TrafoFlex(object):
         if res_target == 0:
             constraintRule = lambda m: Constraint.Skip
         else:
-            constraintRule = lambda m: (
+            constraintRule = lambda m: target_inequality(
                 (sum(m.PowerGenerated[g, t] * tpResolution for g in GENS_biomass_and_geothermal for t in self.model.TimePeriods)
                 + sum(m.PowerProductionRES[g, t] * m.CandCapacityNonDisp[g] * tpResolution for g in GENS_candidates
                     for t in self.model.TimePeriods)
@@ -553,7 +555,7 @@ class DC_PowerFlow_TrafoFlex(object):
                 + sum(m.PowerProductionWind[g, t] * tpResolution for g in GENS_wind_existing for t in
                     self.model.TimePeriods)
                 + sum(m.PowerGenerated[g, t] * tpResolution for g in GENS_nuclear_candidates for t in
-                    self.model.TimePeriods)) >= (res_target / baseMVA))
+                    self.model.TimePeriods)), res_target / baseMVA, "RES target", baseMVA)
             # PowerGenerated is the actual generation. PowerProduction is the potential generation. PowerGenerated for PV from DistIv corresponds to the potential generation.
             # RES target is reduced by the DistIv injections
         self.model.RESCon = Constraint(rule=constraintRule)
@@ -565,7 +567,7 @@ class DC_PowerFlow_TrafoFlex(object):
         """
         self.model.rooftop_PV_target_constraint = Constraint(
             rule=lambda m: 
-                Constraint.Skip if pv_target == 0 else sum(m.PowerGenerated[g,t] * tpResolution for g in GENS for t in self.model.TimePeriods) >= (pv_target/baseMVA) * oversize_factor)
+                Constraint.Skip if pv_target == 0 else target_inequality(sum(m.PowerGenerated[g,t] * tpResolution for g in GENS for t in self.model.TimePeriods), (pv_target/baseMVA) * oversize_factor, "Rooftop PV target", baseMVA))
     
     def set_rooftop_PV_target_potential(self, GENS_PV_exist, GENS_PV_cand, pv_target, tpResolution, baseMVA, oversize_factor: float = 1.0):
         """Sets RES target
@@ -584,8 +586,8 @@ class DC_PowerFlow_TrafoFlex(object):
 
         self.model.rooftop_PV_target_constraint = Constraint(
             rule=lambda m: 
-                Constraint.Skip if pv_target == 0 else sum(m.PowerProductionRES[g, t] * m.CandCapacityNonDisp[g] * tpResolution for g in GENS_PV_cand for t in self.model.TimePeriods) 
-                + sum(m.PowerProductionPV[g, t] * tpResolution for g in GENS_PV_exist for t in self.model.TimePeriods) >= (pv_target/baseMVA) * oversize_factor)
+                Constraint.Skip if pv_target == 0 else target_inequality(sum(m.PowerProductionRES[g, t] * m.CandCapacityNonDisp[g] * tpResolution for g in GENS_PV_cand for t in self.model.TimePeriods) 
+                + sum(m.PowerProductionPV[g, t] * tpResolution for g in GENS_PV_exist for t in self.model.TimePeriods), (pv_target/baseMVA) * oversize_factor, "Rooftop PV target", baseMVA))
 
     def deactivate_PV_target(self):
         """Deactivates the rooftop PV target constraint"""

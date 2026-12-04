@@ -1,0 +1,35 @@
+[[modules]]
+name = "wind_data_processor"
+
+[modules.parameters]
+path_to_data = "path-to-data"
+run_tag       = "your-run-tag"   # output folders are <base>/<run_tag>
+masks_version = "your-mask-tag"   # mask folder combined_mask/<masks_version>
+
+# Actions (step numbers as in the README)
+run_masks               = false   # 1
+run_raster_cap          = true   # 2
+run_municipality_csv    = true   # 3
+run_municipality_cap    = true   # 4
+run_placement           = true   # 5
+run_node_nc             = true   # 6
+run_node_nc_to_nexus    = true   # 7
+run_node_nc_summary     = false   # 8
+run_node_nc_plots       = false   # 9
+run_capacity_potential  = false   # 10
+run_node_nc_comparison  = false   # 11
+
+# Settings of the run
+strgrid                   = "strgrid2017"
+wind_data_year            = 2019
+wind_placement_tif        = "mean_2018_2019"
+node_nc_years             = [2018, 2019]
+selected_masks            = ["base"]
+cf_cap                    = 0.3
+placement_cf_threshold    = 0.16
+use_wind_atlas            = false
+nexus_years               = [2050]
+nexus_end_years           = { "2050" = 2100 }
+nexus_cost_scenario       = "Reference"
+overwrite_municipality_nc = false
+test_municipality_csv     = false

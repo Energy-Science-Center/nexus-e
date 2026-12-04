@@ -1,0 +1,5 @@
+[[modules]]
+name = "upload_hydro_cascade"
+[modules.parameters]
+database_name = ""
+excel_file_path = "path/to/input_file_name.xlsx"

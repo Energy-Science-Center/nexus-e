@@ -1,0 +1,23 @@
+# Export finished result schemas to the CROSS data model.
+# Copy this file to export_results.toml (which stays uncommitted, so real
+# scenario names never enter the repository) and fill in your runs.
+# Credentials come from [output_database_server] and [input_database_server]
+# in config.toml; do not put them here.
+[[modules]]
+name = "export_results"
+
+[modules.parameters]
+export_format  = "cross"
+scenario_group = "your_cross_scenario_group"
+country        = "CH"
+output_name    = "cross_submission"
+file_formats   = ["csv", "parquet"]
+# Optional data files for report figures, by name (pathfinder_graphs.GRAPHS):
+# graph_files  = ["statement2_energy_imports"]
+
+[[modules.parameters.runs]]
+schema           = "the_result_schema_name_on_the_output_server"
+input_database   = "the_input_database_the_run_was_optimised_over"
+scenario_name    = "the_cross_scenario_name"
+scenario_variant = "reference"
+year             = 2050

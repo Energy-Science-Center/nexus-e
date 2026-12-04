@@ -127,6 +127,7 @@ class NexusePlugin(Plugin):
             else:
                 session.commit()
         report_path = Path(self.__parameters.results_path) / REPORT_FILE_NAME
+        report_path.parent.mkdir(parents=True, exist_ok=True)
         pd.DataFrame([asdict(report_row) for report_row in report_rows]).to_csv(
             report_path, index=False
         )

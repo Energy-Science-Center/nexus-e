@@ -271,6 +271,23 @@ class TestNexusePlugin:
             "profile_factor": 0.5, "citation": "any source",
         }]
 
+    def test_creates_missing_results_folder(self, unit_database, tmp_path):
+        """The plugin can run before any other module has created results_path, as on
+        Euler, where euler_run.sbatch sets results_path to a folder that does not exist."""
+        # Arrange
+        capacities_path = write_capacities_file(tmp_path, ["2040,pv_b,,,5,,any source\n"])
+        missing_results_path = tmp_path / "missing" / "nested"
+        plugin = NexusePlugin(
+            parameters=copy_parameters(unit_database, capacities_path, missing_results_path),
+            scenario=sqlite_scenario(unit_database),
+        )
+
+        # Act
+        plugin.run()
+
+        # Assert
+        assert (missing_results_path / REPORT_FILE_NAME).is_file()
+
     def test_raises_when_one_profile_needs_two_factors(self, unit_database, tmp_path):
         # Arrange: pv_a and pv_b share a profile in 2040, scaled 0.5 and 2.
         change_database(

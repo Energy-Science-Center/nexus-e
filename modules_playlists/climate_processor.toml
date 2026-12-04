@@ -1,0 +1,24 @@
+# Run Climate Data Processor
+[[modules]]
+name = "pv_climatedata_processor"
+[modules.parameters]
+# Add any specific parameters here if needed, or rely on defaults/config class
+first_step = "nexus_gen"     # meteogrid, filter, downscaling, nexus_gen or validation
+last_step = "nexus_gen"      # every step from first_step to last_step runs, in order
+export_to_zengarden = true   # ZenGarden's format instead of the standard export; needs last_step = "nexus_gen" or "validation"
+rcp_scenarios = ["RCP26"]
+years = [2030, 2040, 2050]
+technologies = ["rooftop"]   # any of: rooftop, openfield, agri, alpine -- each writes to its own folders
+aggregate_pv_generators = true   # group by bus and class; or per technology, e.g., { openfield = false }
+price_variant = "Reference"      # investment costs: Low, Reference or High
+grid = "strgrid2017"             # the grid generators attach to: strgrid2017 or strgrid2040 (a folder of grid_data)
+
+# Optional path overrides (leave empty to use defaults within the module folder)
+path_climate_data = ""    # e.g., "/path/to/climate_nc_files"
+path_gis_data = ""        # e.g., "/path/to/Voronoi.shp"
+# Reference file per technology, under any name; required for a technology without a default.
+# Rooftop's defaults to historic_pv_data/2016_flat_ew_optimized.nc, which is not in the repository.
+path_technology_references = {}   # e.g., { openfield = "/path/to/any_name.nc" }
+path_grid_data = ""       # e.g., "/path/to/grid_data"
+path_input_data = ""      # e.g., "/path/to/Nexus_run_all_profiles/2009/winteropt"
+path_output = ""          # where every step writes, one folder per stage; empty means output/ in the module folder

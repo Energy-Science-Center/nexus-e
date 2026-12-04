@@ -1,0 +1,42 @@
+[[modules]]
+name = "upload_res_data"
+[modules.parameters]
+dbName = "YOUR_DB"
+copy_database = true
+new_dbName = "YOUR_COPY_DB"
+
+# Technology to upload
+upload_pv = true
+upload_wind = true
+upload_ror = false
+upload_hydrores = false
+
+# Settings
+aggregate_hydro = false
+enable_pathway_runs = false  # true -> dublicates profiles from 2050 for 2030, and 2040, (false only 2050 is uploaded)
+
+# Subfolder path
+base_folder = "path_to_base_folder"
+pv_subfolder = "SUBFOLDER_IN_PV_DATA" #\base_folder\pv_data\pv_subfolder
+wind_subfolder = "SUBFOLDER_IN_WIND_DATA" #\base_folder\wind_data\wind_subfolder
+ror_subfolder = "SUBFOLDER_IN_ROR_DATA" #\base_folder\ror_data\ror_subfolder
+hydrores_subfolder = "SUBFOLDER_IN_HYDRO_CASCADES_DATA" #\base_folder\hydrores_data\hydrores_subfolder
+
+# Optional: connect wind/PV candidates and RoR/hydro to the buses of one grid case (case crosswalk CSV).
+# Requires enable_pathway_runs = false. Run the dry run first: it checks every enabled technology against
+# the crosswalk and writes the audits, without copying or changing the database.
+# candidate_bus_mapping_file = "path/to/candidate_remapping/P0.csv"
+# candidate_study_year = 2040
+# candidate_remapping_dry_run = true
+# candidate_mapping_audit_dir = "path/to/upload_audits/P0"
+# candidate_network_config_id = 4  # only if several network configurations have the study year
+# candidate_gen_config_id = 4      # only if several generator configurations have the study year
+
+
+# Investment cost updater -> Recommend to always run
+[[modules]]
+name = "update_inv_costs"
+[modules.parameters]
+cost_scenario = "Reference"
+update_non_ch_costs = true
+

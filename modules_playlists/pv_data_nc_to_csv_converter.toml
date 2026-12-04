@@ -1,0 +1,18 @@
+[[modules]]
+name = "pv_data_nc_to_csv_converter"
+
+[modules.parameters]
+# Options: "rooftop", "openfield", "agripv", "alpine"
+pv_type = "openfield"
+# NetCDF to convert, in input_folder. Rooftop example: "profiles_grid_v2/scenario_FlatEW/2008_flat_ew_v2.nc"
+# (weather year 2008, flat-roof label FlatEW in the output folder)
+nc_file = "unitAziTilt_WhWp_zlib1_open-field.nc"
+# Grid of the bus table Bus_data/<grid>/nodeCodes_<grid>.xlsx: "strgrid2017" or "strgrid2040"
+grid = "strgrid2017"
+# Model year of the generators: investment-cost column, start_year and profile year
+climate_year = 2050
+# Rooftop only: merge tilts; with aggregate_generators, NewUnits comes from such a run
+generator_number_reduction = false
+# Rooftop only: aggregate the generators of Aggregation_scenario/<aggregation_scenario>/NewUnits.xlsx
+aggregate_generators = false
+aggregation_scenario = "run_pv_all_eu_evflex_pv09_ewopt_suportRES"

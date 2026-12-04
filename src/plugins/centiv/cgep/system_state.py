@@ -1,11 +1,30 @@
 from __future__ import division
 from pyomo.environ import *  # @UnusedWildImport
-from pyomo.opt import SolverFactory,SolverStatus,TerminationCondition  # @Reimport
+from pyomo.opt import OptSolver,SolverFactory,SolverStatus,TerminationCondition  # @Reimport
 
 import logging
 logging.getLogger('pyomo.core').setLevel(logging.ERROR)
 
 import numpy as np
+from collections.abc import Mapping
+
+SolverOptions = Mapping[str, float | int | str]
+
+# Gurobi parameters of the two linear solves. A study can replace single entries
+# through Config.solver_options and Config.resolve_solver_options.
+DEFAULT_SOLVER_OPTIONS: dict[str, float | int | str] = {
+    "BarConvTol": 1e-4,
+    "Method": 2,  # barrier
+    "Aggregate": 1,  # presolve: moderate constraint aggregation
+    "Crossover": 0,
+    "BarHomogeneous": -1,  # Gurobi decides whether to use the homogeneous self-dual algorithm
+    "NumericFocus": 1,  # slightly more numerical care than Gurobi's default
+    "ResultFile": "test_2018.ilp",  # diagnoses infeasibilities
+}
+DEFAULT_RESOLVE_SOLVER_OPTIONS: dict[str, float | int | str] = {
+    **DEFAULT_SOLVER_OPTIONS,
+    "ResultFile": "test_2018_LP.ilp",
+}
 
 class SystemState:
     def __init__(self, num_generators, num_snaphots):
@@ -221,21 +240,16 @@ class SystemState:
         print("    Objective function Value = %s" % (value(self.model.obj)))
 
 
-    def solve_linear(self, threads = 8):
+    def _configure_solver(self, threads: int, defaults: SolverOptions, overrides: SolverOptions | None) -> OptSolver:
+        """Create the solver with the default parameters, replaced entry by entry by the overrides."""
         opt = SolverFactory(self.solver)
         opt.options["Threads"] = threads
-        opt.options["BarConvTol"] = 1e-4
-        opt.options["Method"] = 2
-        opt.options["Aggregate"] = 1 # Presolve: use moderate constraint aggregation
-        opt.options["Crossover"] = 0
-        opt.options["BarHomogeneous"] = -1 # Use the homogeneous self-dual variant or not. -1 is the default, allowing Gurobi to decide automatically.
-        opt.options["NumericFocus"] = 1 # Slightly increased numerical robustness vs. default
-        opt.options['ResultFile'] = "test_2018.ilp" #diagnoses infeasibilities
+        for name, setting in {**defaults, **(overrides or {})}.items():
+            opt.options[name] = setting
+        return opt
 
-        # # Add scaling parameters
-        # opt.options["ScaleFlag"] = 2      # Geometric scaling for constraint matrix
-        # opt.options["ObjScale"] = -1      # Scale objective by 10^-1
-
+    def solve_linear(self, threads: int = 8, options: SolverOptions | None = None) -> None:
+        opt = self._configure_solver(threads, DEFAULT_SOLVER_OPTIONS, options)
         results = opt.solve(self.model, symbolic_solver_labels=True, tee = True)
         self.model.solutions.load_from(results)
         if (results.solver.status == SolverStatus.ok) and (results.solver.termination_condition == TerminationCondition.optimal):
@@ -243,22 +257,14 @@ class SystemState:
         print("    Objective function Value = %s" % (value(self.model.obj1)))
 
 
-    def solve_linear_LP(self, threads = 8):
-        opt = SolverFactory(self.solver)
-        opt.options["Threads"] = threads
-        opt.options["BarConvTol"] = 1e-4
-        opt.options["Method"] = 2
-        opt.options["Aggregate"] = 1 # Presolve: use moderate constraint aggregation
-        opt.options["Crossover"] = 0
-        opt.options["BarHomogeneous"] = - 1 # Use the homogeneous self-dual variant or not. -1 is the default, allowing Gurobi to decide automatically.
-        opt.options["NumericFocus"] = 1 # Slightly increased numerical robustness vs. default
-        opt.options['ResultFile'] = "test_2018_LP.ilp" #diagnoses infeasibilities
+    def solve_linear_LP(self, threads: int = 8, options: SolverOptions | None = None) -> None:
+        opt = self._configure_solver(threads, DEFAULT_RESOLVE_SOLVER_OPTIONS, options)
         # Solve the model using the specified solver and store the results object as a class attribute.
         # This new approach allows us to access solver status and termination condition later from self.results,
         # which is not possible if results is only a local variable. This also makes it easier to use solver
         # information in post-processing or error handling routines elsewhere in the class.
         # Note: self.results is accessible from any method of this SystemState instance (possibly named opt).
-        self.results = opt.solve(self.model, symbolic_solver_labels=True, tee=True)        
+        self.results = opt.solve(self.model, symbolic_solver_labels=True, tee=True)
         self.model.solutions.load_from(self.results)
         if (self.results.solver.status == SolverStatus.ok) and (self.results.solver.termination_condition == TerminationCondition.optimal):
             print("    Solver Status: %s" % self.results.solver.status)

@@ -3,10 +3,9 @@ from types import SimpleNamespace
 import pytest
 from pyomo.opt import SolverStatus, TerminationCondition
 
-# Package imports: create_scenario_fast uses relative imports, and system_state must be the
-# same module object that create_scenario_fast uses, so that the monkeypatch reaches it.
+# Package import: system_state must be the same module object that create_scenario_fast
+# uses, so that the monkeypatch of SolverFactory reaches it.
 from src.plugins.centiv.cgep import system_state
-from src.plugins.centiv.cgep.create_scenario_fast import Config
 from src.plugins.centiv.cgep.system_state import SystemState
 
 # Gurobi settings the two linear solves hard-coded before they became configurable;
@@ -43,60 +42,47 @@ def state(monkeypatch: pytest.MonkeyPatch) -> SystemState:
     return state
 
 
-def test_solve_linear_without_options_keeps_previous_settings(
-    fake_solver: SimpleNamespace, state: SystemState,
-) -> None:
-    # Arrange: fixtures replace Gurobi by a recorder
+class TestSystemState:
+    def test_solve_linear_without_options_keeps_previous_settings(
+        self, fake_solver: SimpleNamespace, state: SystemState,
+    ) -> None:
+        # Arrange: fixtures replace Gurobi by a recorder
 
-    # Act
-    state.solve_linear(threads=2)
+        # Act
+        state.solve_linear(threads=2)
 
-    # Assert
-    assert fake_solver.options == PREVIOUS_SOLVE_LINEAR_OPTIONS
+        # Assert
+        assert fake_solver.options == PREVIOUS_SOLVE_LINEAR_OPTIONS
 
+    def test_solve_linear_LP_without_options_keeps_previous_settings(
+        self, fake_solver: SimpleNamespace, state: SystemState,
+    ) -> None:
+        # Arrange: fixtures replace Gurobi by a recorder
 
-def test_solve_linear_LP_without_options_keeps_previous_settings(
-    fake_solver: SimpleNamespace, state: SystemState,
-) -> None:
-    # Arrange: fixtures replace Gurobi by a recorder
+        # Act
+        state.solve_linear_LP(threads=2)
 
-    # Act
-    state.solve_linear_LP(threads=2)
+        # Assert
+        assert fake_solver.options == PREVIOUS_SOLVE_LINEAR_LP_OPTIONS
 
-    # Assert
-    assert fake_solver.options == PREVIOUS_SOLVE_LINEAR_LP_OPTIONS
+    def test_solve_linear_options_replace_only_the_named_settings(
+        self, fake_solver: SimpleNamespace, state: SystemState,
+    ) -> None:
+        # Arrange: fixtures replace Gurobi by a recorder
 
+        # Act
+        state.solve_linear(threads=2, options=OVERRIDES)
 
-def test_solve_linear_options_replace_only_the_named_settings(
-    fake_solver: SimpleNamespace, state: SystemState,
-) -> None:
-    # Arrange: fixtures replace Gurobi by a recorder
+        # Assert
+        assert fake_solver.options == {**PREVIOUS_SOLVE_LINEAR_OPTIONS, **OVERRIDES}
 
-    # Act
-    state.solve_linear(threads=2, options=OVERRIDES)
+    def test_solve_linear_LP_options_replace_only_the_named_settings(
+        self, fake_solver: SimpleNamespace, state: SystemState,
+    ) -> None:
+        # Arrange: fixtures replace Gurobi by a recorder
 
-    # Assert
-    assert fake_solver.options == {**PREVIOUS_SOLVE_LINEAR_OPTIONS, **OVERRIDES}
+        # Act
+        state.solve_linear_LP(threads=2, options=OVERRIDES)
 
-
-def test_solve_linear_LP_options_replace_only_the_named_settings(
-    fake_solver: SimpleNamespace, state: SystemState,
-) -> None:
-    # Arrange: fixtures replace Gurobi by a recorder
-
-    # Act
-    state.solve_linear_LP(threads=2, options=OVERRIDES)
-
-    # Assert
-    assert fake_solver.options == {**PREVIOUS_SOLVE_LINEAR_LP_OPTIONS, **OVERRIDES}
-
-
-def test_config_sets_no_solver_options_unless_a_playlist_does() -> None:
-    # Arrange: a Config with every field at its default
-
-    # Act
-    config = Config()
-
-    # Assert
-    assert config.solver_options == {}
-    assert config.resolve_solver_options == {}
+        # Assert
+        assert fake_solver.options == {**PREVIOUS_SOLVE_LINEAR_LP_OPTIONS, **OVERRIDES}

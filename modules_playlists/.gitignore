@@ -12,6 +12,7 @@
 !upload_scenario.toml
 !res_upload_scenario.toml
 !update_inv_costs.toml
+!fix_installed_capacity.toml
 !scen_up_EU_noEVFlex.toml
 !scen_up_EU_EVFlex.toml
 !centiv_2050_no_RES_target.toml

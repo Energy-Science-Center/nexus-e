@@ -1,0 +1,15 @@
+# Copy the scenario database, then set the Swiss border NTCs of the copy.
+# Scenarios and values: src/plugins/update_ntc/ntc_data/ecoplan_bfe_2025_stromabkommen_ntc.csv
+[[modules]]
+name = "copy_database"
+[modules.parameters]
+user_initials = "XX"
+
+[[modules]]
+name = "update_ntc"
+[modules.parameters]
+# Options: "ecoplan_market_coupling", "ecoplan_no_cooperation"
+ntc_scenario = "ecoplan_market_coupling"
+years = [2030, 2040, 2050]
+# Optional: ntc_csv_path, another NTC CSV with the same columns (default: the shipped file)
+dry_run = false

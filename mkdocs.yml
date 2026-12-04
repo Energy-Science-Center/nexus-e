@@ -126,6 +126,7 @@ nav:
       - template: reference/plugins/template.md
       - update_inv_costs: reference/plugins/update_inv_costs.md
       - update_investments: reference/plugins/update_investments.md
+      - update_ntc: reference/plugins/update_ntc.md
       - upload_res_data: reference/plugins/upload_res_data.md
       - upload_scenario: reference/plugins/upload_scenario.md
       - wind_processing: reference/plugins/wind_processing.md

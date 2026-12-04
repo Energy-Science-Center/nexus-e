@@ -1,6 +1,6 @@
 import argparse
 import copy
-from dataclasses import dataclass, asdict
+from dataclasses import dataclass, asdict, field
 import dataclasses
 import datetime
 import glob
@@ -207,6 +207,14 @@ class Config():
 
     threads: int = 8
     """Number of threads to use for solving in gurobi"""
+
+    solver_options: dict[str, float | int | str] = field(default_factory=dict)
+    """Gurobi parameters for the main solve that replace entries of
+    system_state.DEFAULT_SOLVER_OPTIONS, e.g. {"BarConvTol": 1e-8, "NumericFocus": 3}"""
+
+    resolve_solver_options: dict[str, float | int | str] = field(default_factory=dict)
+    """Gurobi parameters for the LP re-solve that replace entries of
+    system_state.DEFAULT_RESOLVE_SOLVER_OPTIONS"""
 
     min_nuclear_gen_lim: bool = True 
     """ if set true, a given minimum of generation is forced on new nuclear plants, if False, the generation may go as low as 0"""
@@ -2966,7 +2974,7 @@ class DataImport(object):
         else:
         """
         #opt.solve_with_gap()
-        opt.solve_linear(threads=config.threads)
+        opt.solve_linear(threads=config.threads, options=config.solver_options)
         #opt.solve_quadratic()
 
         print('')
@@ -3696,7 +3704,7 @@ class DataImport(object):
                         {k:self.generators[k]['Conv_methdac_co2'] for k in P2X_built},
                         baseMVA))
             opt.activate_obj2()
-            opt.solve_linear_LP(threads=config.threads)
+            opt.solve_linear_LP(threads=config.threads, options=config.resolve_solver_options)
 
             duration_log_dict['17-2'] = (time.time() - time_restarted)/60 #time in minutes
             logging.debug('Within GetOptimization, 17.2, Setting up the objective function for the LP re-solve took : %f minutes' % duration_log_dict['17-2'])

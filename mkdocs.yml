@@ -120,6 +120,7 @@ nav:
       - copy_database: reference/plugins/copy_database.md
       - delete_database_copies: reference/plugins/delete_database_copies.md
       - export_results: reference/plugins/export_results.md
+      - fix_installed_capacity: reference/plugins/fix_installed_capacity.md
       - postprocess: reference/plugins/postprocess.md
       - pv_climatedata_processor: reference/plugins/pv_climatedata_processor.md
       - pv_data_nc_to_csv_converter: reference/plugins/pv_data_nc_to_csv_converter.md

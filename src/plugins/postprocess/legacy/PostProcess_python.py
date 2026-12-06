@@ -9,7 +9,7 @@ def run_script(script_name, simu_name, db_name):
         f'--DBname={db_name}'
     ]
     try:
-        subprocess.run(command, check=True)
+        subprocess.run(command, check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     except subprocess.CalledProcessError as e:
         print(f"Error executing {script_name}: {e}")
 
@@ -21,7 +21,7 @@ def upload_to_mysql(simu_name, scen_name, version_wv):
         f'--version-wv={version_wv}'
     ]
     try:
-        subprocess.run(command, check=True)
+        subprocess.run(command, check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     except subprocess.CalledProcessError as e:
         print(f"FAILED to upload results to the output database: {e}")
 
@@ -97,7 +97,7 @@ def main():
                 f'--version-wv={version_wv}'
             ]
             print(' '.join(command))
-            subprocess.run(command, check=True)
+            subprocess.run(command, check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         except subprocess.CalledProcessError as e:
             print("FAILED to upload results to the output database.")
         finally:

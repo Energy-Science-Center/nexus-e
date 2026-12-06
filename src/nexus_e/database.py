@@ -61,22 +61,25 @@ class MySQLDatabaseContext:
         create_database_command += f" --port {self.port}"
         create_database_command += f" --user {self.username}"
         create_database_command += f" --password={self.password}"
+        create_database_command += " --skip-ssl"
         create_database_command += f' --execute="create database {copy_name}"'
-        subprocess.run(create_database_command, shell=True)
+        subprocess.run(create_database_command, shell=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         copy_database_command = "mysqldump"
         copy_database_command += " --routines=true"
         copy_database_command += f" --host {self.host}"
         copy_database_command += f" --port {self.port}"
         copy_database_command += f" --user {self.username}"
         copy_database_command += f" --password={self.password}"
+        copy_database_command += " --skip-ssl"
         copy_database_command += f" {original_name}"
         copy_database_command += " | mysql"
         copy_database_command += f" --host {self.host}"
         copy_database_command += f" --port {self.port}"
         copy_database_command += f" --user {self.username}"
         copy_database_command += f" --password={self.password}"
+        copy_database_command += " --skip-ssl"
         copy_database_command += f" {copy_name}"
-        subprocess.run(copy_database_command, shell=True)
+        subprocess.run(copy_database_command, shell=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
 
     def drop_database(self, database_name: str):
         """Drop a database on the MySQL server."""
@@ -85,8 +88,9 @@ class MySQLDatabaseContext:
         drop_database_command += f" --port {self.port}"
         drop_database_command += f" --user {self.username}"
         drop_database_command += f" --password={self.password}"
+        drop_database_command += " --skip-ssl"
         drop_database_command += f' --execute="drop database {database_name}"'
-        subprocess.run(drop_database_command, shell=True)
+        subprocess.run(drop_database_command, shell=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
 
 
 class DatabaseCopyNamer:

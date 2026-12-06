@@ -6,6 +6,7 @@
             "type": "debugpy",
             "request": "launch",
             "module": "src.nexus_e.app",
+            "args": ["run"],
             "console": "integratedTerminal"
         },
         {

@@ -29,5 +29,6 @@ class MySQLDatabaseContext:
         drop_database_command += f" --port {self.port}"
         drop_database_command += f" --user {self.username}"
         drop_database_command += f" --password={self.password}"
+        drop_database_command += " --skip-ssl"
         drop_database_command += f' --execute="drop database {database_name}"'
-        subprocess.run(drop_database_command, shell=True)
+        subprocess.run(drop_database_command, shell=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)

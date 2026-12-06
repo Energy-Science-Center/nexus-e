@@ -2804,7 +2804,7 @@ class MysqlConnector:
         # construct command to restore the dump file
         # command = f"mysql -u {conn_info['username']} -p{conn_info['password']} {conn_info['databaseName']} < {conn_info['dumpFile']}"
 
-        command = f"mysql -h {self.__host} -u {self.__user} --password={self.__password} {self.__database_name} < {self.__dump_file_path}"
+        command = f"mysql -h {self.__host} -u {self.__user} --password={self.__password} --skip-ssl {self.__database_name} < {self.__dump_file_path}"
     
         try:
             # restore the dump file

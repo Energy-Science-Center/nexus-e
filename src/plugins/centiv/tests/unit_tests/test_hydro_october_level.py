@@ -195,15 +195,23 @@ class TestHydroGeneratorsJanuaryStart:
             START_SHARE * EMAX_PU[unit]
         )
 
-    def test_end_conditions_are_built_and_october_is_not_pinned(self) -> None:
-        # Act
+    @pytest.mark.parametrize(
+        ("end_condition_name", "unit"),
+        [("EqualEnergyDamCon", DAM), ("EqualEnergyCon", SEASONAL_PUMP)],
+    )
+    def test_last_period_ends_at_least_at_the_start_level(
+        self, end_condition_name: str, unit: int
+    ) -> None:
+        # Arrange
         model = build_hydro_model(None, {t: 0.0 for t in range(NUM_PERIODS)})
 
-        # Assert
-        assert hasattr(model, "EqualEnergyDamCon") and hasattr(model, "EqualEnergyCon")
-        assert not hasattr(model, "OctoberLevelDamCon") and not hasattr(
-            model, "OctoberLevelPumpCon"
-        )
+        # Act
+        end_condition = getattr(model, end_condition_name)[unit]
+
+        # Assert: SoC of the last period >= START_SHARE x Emax
+        assert end_condition.upper is None
+        assert storage_variables_in(end_condition) == {f"SoC[{unit},{LAST_PERIOD}]"}
+        assert value(end_condition.lower) == pytest.approx(START_SHARE * EMAX_PU[unit])
 
     @pytest.mark.parametrize(
         ("reserve_name", "unit"),
@@ -254,7 +262,7 @@ class TestHydroGeneratorsOctoberCycle:
 
     @pytest.mark.parametrize(
         ("pin_name", "unit"),
-        [("OctoberLevelDamCon", DAM), ("OctoberLevelPumpCon", SEASONAL_PUMP)],
+        [("EqualEnergyDamCon", DAM), ("EqualEnergyCon", SEASONAL_PUMP)],
     )
     def test_level_entering_october_is_fixed_at_the_share_of_emax(
         self, pin_name: str, unit: int
@@ -271,17 +279,6 @@ class TestHydroGeneratorsOctoberCycle:
         assert pin.equality
         assert storage_variables_in(pin) == {f"SoC[{unit},{FIRST_OCTOBER_PERIOD - 1}]"}
         assert abs(constant_part(pin)) == pytest.approx(START_SHARE * EMAX_PU[unit])
-
-    def test_end_conditions_are_not_built(self) -> None:
-        # Act
-        model = build_hydro_model(
-            FIRST_OCTOBER_PERIOD, {t: 0.0 for t in range(NUM_PERIODS)}
-        )
-
-        # Assert
-        assert not hasattr(model, "EqualEnergyDamCon") and not hasattr(
-            model, "EqualEnergyCon"
-        )
 
     def test_daily_pump_keeps_its_start_level(self) -> None:
         # Arrange

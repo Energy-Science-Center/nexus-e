@@ -100,14 +100,12 @@ class HydroGenerators:
             GENS,
             self.model.TimePeriods,
             rule=lambda m,g,t: m.Spill[g,t] <= m.MaxPowerTurbineHydroDam[g])
-        if self.first_october_period is None:
-            self.model.EqualEnergyDamCon = Constraint(
-                GENS,
-                rule=lambda m,g: m.SoC[g,self.num_snaphots-1] >= (m.CapacityT0HydroDam[g]))
-        else:
-            self.model.OctoberLevelDamCon = Constraint(
-                GENS,
-                rule=lambda m,g: m.SoC[g,self.first_october_period-1] == m.CapacityT0HydroDam[g])
+        # With first_october_period set, the year is a closed cycle with no end: the same
+        # constraint then fixes the level entering 1 October instead of bounding the end level.
+        self.model.EqualEnergyDamCon = Constraint(
+            GENS,
+            rule=lambda m,g: (m.SoC[g,self.num_snaphots-1] >= (m.CapacityT0HydroDam[g])) if self.first_october_period is None
+                             else (m.SoC[g,self.first_october_period-1] == m.CapacityT0HydroDam[g]))
 
       
     """
@@ -168,14 +166,12 @@ class HydroGenerators:
             GENS,
             self.model.TimePeriods,
             rule=lambda m,g,t: m.Spill[g,t] <= m.MaxPowerTurbineHydro[g])
-        if self.first_october_period is None:
-            self.model.EqualEnergyCon = Constraint(
-                GENS,
-                rule=lambda m,g: m.SoC[g,self.num_snaphots-1] >= (m.CapacityT0Hydro[g]))
-        else:
-            self.model.OctoberLevelPumpCon = Constraint(
-                GENS,
-                rule=lambda m,g: m.SoC[g,self.first_october_period-1] == m.CapacityT0Hydro[g])
+        # With first_october_period set, the year is a closed cycle with no end: the same
+        # constraint then fixes the level entering 1 October instead of bounding the end level.
+        self.model.EqualEnergyCon = Constraint(
+            GENS,
+            rule=lambda m,g: (m.SoC[g,self.num_snaphots-1] >= (m.CapacityT0Hydro[g])) if self.first_october_period is None
+                             else (m.SoC[g,self.first_october_period-1] == m.CapacityT0Hydro[g]))
     
     """
     sets operational constraints for pumped hydro power plants which operate on a daily cycle

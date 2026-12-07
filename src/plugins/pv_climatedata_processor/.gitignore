@@ -1,0 +1,6 @@
+# Everything the module generates (steps 01-04)
+output/
+# Default location of the climate NetCDF inputs; too large for git
+pv_climate_data/
+# Default location of rooftop's historic reference file; too large for git
+historic_pv_data/

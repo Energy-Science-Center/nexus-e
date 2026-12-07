@@ -13,7 +13,7 @@ class CostOptimization(object):
     def __init__(self, num_generators, num_snaphots):
         self.num_generators = num_generators
         self.num_snaphots = num_snaphots
-        self.solver = "gurobi"
+        self.solver = "gurobi_direct"
         self.model = ConcreteModel()
         self.model.dual = Suffix(direction=Suffix.IMPORT)
         
@@ -1420,7 +1420,7 @@ class CostOptimization(object):
         print("    Objective function Value ="), value(self.model.obj)
              
     def solve_gurobi_iis(self):
-        opt = SolverFactory('gurobi', solver_io='nl')
+        opt = SolverFactory('gurobi_direct', solver_io='nl')
         opt.options['outlev'] = 1
         opt.options['iisfind'] = 1
         self.model.solutions.load_from(opt.solve(self.model))

@@ -639,6 +639,17 @@ wheels = [
 ]
 
 [[package]]
+name = "gurobipy"
+version = "10.0.1"
+source = { registry = "https://pypi.org/simple" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/ed/5b/0787e6570b65c1c1d6cf27e2007cbed0a7f1e2508219e3b16aa99631a3a7/gurobipy-10.0.1-cp310-cp310-macosx_10_9_universal2.whl", hash = "sha256:1ddfb3e340a5979aea27c3bd7d7fd4f08724bd167f7ae1db8f32ba5a8cbc6eeb", size = 10109406, upload-time = "2023-01-31T07:57:13.308Z" },
+    { url = "https://files.pythonhosted.org/packages/ed/3c/06a10a3a864403d7049fdfe493d4d34f64dc2a7ff5c180b25b7a4d10c2c3/gurobipy-10.0.1-cp310-cp310-manylinux2014_aarch64.whl", hash = "sha256:623f24b1d09bf2c1829b816769fcb5a1d08011a2cddce6f60f3a2261bea59ba6", size = 24895680, upload-time = "2023-01-31T07:57:26.116Z" },
+    { url = "https://files.pythonhosted.org/packages/0f/42/4e007957b38fcd1dfe745c32cef23b51dd4a68719544ddb657d18b816724/gurobipy-10.0.1-cp310-cp310-manylinux2014_x86_64.whl", hash = "sha256:ac0da9ae09c681ef59528b5eff28a60c858825c5976dac2fa6a1f5c0b7a324ad", size = 12679047, upload-time = "2023-01-31T07:57:34.235Z" },
+    { url = "https://files.pythonhosted.org/packages/d6/de/ff052a7c69a519a27e686345ad6c3a603ea862a15e1d618ceb6478937f43/gurobipy-10.0.1-cp310-cp310-win_amd64.whl", hash = "sha256:698fc0da03b0a7ca164eec08e884c8e0aad6679b30528ff70a5cec916ca050ba", size = 9629577, upload-time = "2023-01-31T07:57:41.808Z" },
+]
+
+[[package]]
 name = "h11"
 version = "0.16.0"
 source = { registry = "https://pypi.org/simple" }
@@ -1503,6 +1514,7 @@ dependencies = [
     { name = "cryptography" },
     { name = "dask" },
     { name = "geopandas" },
+    { name = "gurobipy" },
     { name = "h5py" },
     { name = "mesa" },
     { name = "mysql-connector-python" },
@@ -1549,6 +1561,7 @@ requires-dist = [
     { name = "cryptography", specifier = ">=44.0.2" },
     { name = "dask", specifier = ">=2024.1.0" },
     { name = "geopandas", specifier = ">=0.14.0" },
+    { name = "gurobipy", specifier = "==10.0.1" },
     { name = "h5py", specifier = "==3.11.0" },
     { name = "matlabengine", marker = "extra == 'matlab'", specifier = "==23.2.3" },
     { name = "mesa", specifier = "==2.3.4" },

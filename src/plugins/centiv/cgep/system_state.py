@@ -11,7 +11,7 @@ class SystemState:
     def __init__(self, num_generators, num_snaphots):
         self.num_generators = num_generators
         self.num_snaphots = num_snaphots
-        self.solver = "gurobi"
+        self.solver = "gurobi_direct"
         self.model = ConcreteModel()
         self.model.dual = Suffix(direction=Suffix.IMPORT)
         self.model.Generators = RangeSet(0, num_generators - 1)

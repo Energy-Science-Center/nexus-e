@@ -1,6 +1,6 @@
 import argparse
 import copy
-from dataclasses import dataclass, asdict
+from dataclasses import dataclass, asdict, field
 import dataclasses
 import datetime
 import glob
@@ -41,7 +41,11 @@ from .gen_NET_invest_empty import NETInvest_Empty
 from .ext2int import ext2int
 from .change_timeperiod_resolution import ChangeResolution
 from .save_results import SaveResults
-from .save_results import saveVarParDualsCsv, saveSelectedStats, saveMappingFiles
+from .save_results import saveVarParDuals, saveSelectedStats, saveMappingFiles, saveFleetCapacityDuals, saveMinLocalGenDuals
+
+from . import fleet_capacity
+from . import min_local_gen
+from . import fuel_price_override
 
 
 @dataclass
@@ -63,7 +67,11 @@ class Config():
     
     foci_multiplier: float = 1.0
     """Multiplier for the fixed operational costs - Input from Gemel"""
-    
+
+    fuel_price_overrides: list[dict[str, object]] = field(default_factory=list)
+    """Replace fuelprices rows for this run, before the hourly multiplier:
+    [{"fuel": "Gas_EU", "price": 51.85, "unit": "Euro/MWh heat"}]. Empty = off."""
+
     demandCH : float = 0
     """Total (yearly) Swiss demand in MWh - Input from Gemel. Scales all CH loads together.
     If 0, no scaling is applied (database values used unchanged).
@@ -176,9 +184,27 @@ class Config():
     alpha_ex_CentIv: float = 0
     """TSO-DSO Power flow limit is set at alpha_ex_CentIv * maximum load at that node."""
     
-    duals_required: bool = True
-    """Flag for whether we require re-solve fixing the investment variables to get the duals (1) or not (0)"""
-    
+    force_resolve_market_stage: bool = True
+    """If True, runs a second dispatch optimization with investments fixed to the results of the investment stage.
+    If False, exports results directly from the investment stage solution."""
+
+    export_raw_model_details: bool = True
+    """If True, dump all model variables, parameters and constraint duals via
+    saveVarParDuals (both solve stages). If False, skip that raw dump entirely;
+    post-processing, the webviewer and the DB upload are unaffected."""
+
+    export_duals_all: bool = False
+    """If True, saveVarParDuals exports the dual of every constraint instead of only
+    the curated list. Off by default; can be large. The investment solve dumps to
+    InvestmentRun_<year>, the operation re-solve to CentIv_<year>."""
+
+    export_parquet: bool = True
+    """If True, additionally write results as parquet alongside the existing xlsx and
+    csv, which are unaffected either way. Currently covers the hourly `_labelled`
+    tables (see SaveResults.saveLabelledTable); the remaining plain-file exports will
+    come under the same flag. Does NOT cover the raw variable/parameter/dual dump,
+    which is parquet regardless and is governed by export_raw_model_details."""
+
     continvest_required: bool = True
     """Flag for whether we require continuous investments in candidate conventional units (1) or not (0)"""
 
@@ -216,6 +242,33 @@ class Config():
     max_LL_switch: float = 0.3
     """ For calibration purposes, adding X% of max lost load for other countries as back up capacity """
 
+    max_fleet_capacities: list[dict[str, object]] = field(default_factory=list)
+    """Ceilings on installed capacity, EXISTING + NEW, per fleet of technologies and
+    country: [{"technologies": ["WindOn"], "country": "CH", "max_MW": 1000.0}]. One
+    entry = one fleet."""
+    force_min_local_gen: bool = False
+    """When True, enforces a minimum potential generation/storage floor (MinLocalGenerationPotentialCon)
+    over a specified country, season, and set of technologies. The constraint sums:
+    actual/potential generation from dispatchable and RES plants, plus the maximum storage
+    capacity and seasonal natural inflow for hydro and battery units, and requires their
+    total to be >= min_local_gen_target_MWh. Only active when timeperiods == 8760."""
+
+    min_local_gen_country: str = "CH"
+    """ISO country code of the region covered by the MinLocalGenerationPotentialCon constraint."""
+
+    min_local_gen_months: list[int] = field(default_factory=lambda: [10, 11, 12, 1, 2, 3])
+    """Calendar month numbers (1=Jan ... 12=Dec) defining the season for
+    MinLocalGenerationPotentialCon. Default is the winter half-year (Oct-Mar)."""
+
+    min_local_gen_technologies: list[str] | str = "all"
+    """Technologies included in MinLocalGenerationPotentialCon.
+    Pass 'all' to include every generation and storage technology in the country,
+    or a list of Technology strings (e.g. ['hydro', 'PV']) to restrict the scope."""
+
+    min_local_gen_target_MWh: float = 10_000_000.0
+    """Minimum potential generation/storage target in MWh for MinLocalGenerationPotentialCon.
+    Default is 10 TWh."""
+
 
 class DataImport(object):
     def __init__(self, timeperiods):
@@ -225,6 +278,7 @@ class DataImport(object):
         
         self.generators = []
         self.generators_extra = []
+        self.fuel_price_overrides = []
         self.lines = []
         self.lines_Cascades = []
         self.buses = []
@@ -716,6 +770,15 @@ class DataImport(object):
                     temp = row.copy()
                     row.update(row1)
                     row.update(temp)
+        #9.5.Replace the fuel prices named in the playlist, before any price time series is built
+        if config.fuel_price_overrides:
+            self.fuel_price_overrides = fuel_price_override.resolve_fuel_price_overrides(
+                config.fuel_price_overrides,
+                fuel_price_override.read_fuel_price_rows(self.conn, self.GensConfig),
+                self.generators)
+            fuel_price_override.apply_fuel_price_overrides(self.generators, self.fuel_price_overrides)
+            for override in self.fuel_price_overrides:
+                logging.info(override.as_log_line())
         logging.debug("In DataImport, finished step 10")
         #11.Get a table with the production profile for each generator at the generator's internal bus node
         cursor = self.conn.cursor()
@@ -1321,6 +1384,7 @@ class DataImport(object):
                 / f"CentIv_{idScenario_to_year[config.idScenario]}"
             )
             os.makedirs(results_folder, exist_ok=True)
+            fuel_price_override.write_fuel_price_overrides(self.fuel_price_overrides, results_folder)
 
         duration_log_dict = {}
 
@@ -2559,6 +2623,29 @@ class DataImport(object):
 
         print('-----Other Info----------------------------------')
 
+        # Fleet ceilings (existing + new). Not gated on timeperiods. Applied here,
+        # above the objective-function branch, so both build paths share one copy.
+        capped_fleets = fleet_capacity.resolve_fleet_ceilings(
+            config.max_fleet_capacities, self.generators, unitsTechnology,
+            candidates_nondisp, baseMVA,
+            genbuild_units=conv_CH_and_biomassCH_and_geothermalCH,
+            candidates_batteries=candidates_batteries)
+        fleet_capacity.add_constraint(opt.model, capped_fleets)
+        # The winter floor does not depend on the objective-function branch, so it
+        # is applied once here and both build paths share the one constraint.
+        mlg = min_local_gen.resolve(
+            config, self.generators, unitsTechnology, baseMVA, res_change,
+            conv_units=conv_CH_and_biomassCH_and_geothermalCH,
+            nuclear_units=nuclear_CH, ror_units=RoR_CH,
+            candidates_nondisp=candidates_nondisp,
+            pv_units=pv_CH, wind_units=wind_CH,
+            hydro_dam=hydro_Dam_CH,
+            hydro_pumped_notdaily=hydro_Pumped_CH_notdaily,
+            hydro_pumped_daily=hydro_Pumped_CH_daily,
+            existing_batteries=existing_batteries,
+            candidates_batteries=candidates_batteries)
+        min_local_gen.add_constraint(opt.model, mlg)
+
         # 14.Set up the objective function
         if any(len(x) != 0 for x in nodemand_buses):
             print('.... There are buses with negative demand')
@@ -2963,7 +3050,21 @@ class DataImport(object):
         duration_log_dict['15'] = (time.time() - time_restarted)/60
         logging.debug('Within GetOptimization, time for solving the optimization problem, 15: %f minutes' %duration_log_dict['15'])
         time_restarted = time.time()
-        saveVarParDualsCsv(opt.model, results_folder.replace("CentIv", "InvestmentRun"))        
+        if config.export_raw_model_details:
+            saveVarParDuals(opt.model, results_folder.replace("CentIv", "InvestmentRun"), export_duals_all=config.export_duals_all)
+
+        # Fleet ceilings bind in this stage, so duals go with the investment results.
+        saveFleetCapacityDuals(
+            fleet_capacity.collect_duals(opt.model, capped_fleets),
+            results_folder.replace("CentIv", "InvestmentRun"),
+            export_parquet=config.export_parquet)
+
+        # The floor binds in the investment stage; in the market re-solve every
+        # term is fixed, so its duals belong with the investment results.
+        saveMinLocalGenDuals(
+            min_local_gen.collect_duals(opt.model, mlg, baseMVA),
+            results_folder.replace("CentIv", "InvestmentRun"),
+            export_parquet=config.export_parquet)
 
         #16.Post Processing
         #16.0 Initiating and basic info extraction
@@ -3343,6 +3444,12 @@ class DataImport(object):
         bus_names = [{k:self.buses[k]['BusName'] for k in buses_CH}] #CH only
         regions = [{k:self.buses[k]['SubRegion'] for k in range(len(self.bus_id))}] #all
         names = [{k:self.buses[k]['BusName'] for k in range(len(self.bus_id))}] #all
+        # For the _labelled tables only: the country a bus belongs to, which the model
+        # holds outright. The spreadsheets have no row for it, so a reader has to
+        # recover it from the bus-name prefix ('CH_Verbois_380'), which breaks the day
+        # a name is formatted differently. See SaveResults.saveLabelledTable.
+        bus_countries = [{k:self.buses[k]['Country'] for k in range(len(self.bus_id))}] #all
+        bus_labels = {'country': bus_countries, 'subregion': regions, 'bus': names}
         swiss_hourly_demand = {bus:[demand for demand in demands.values()] for bus,demands in load_timeseries_distIv.items() if bus in buses_CH}
         swiss_hourly_emobility_demand = {bus:[demand for demand in demands.values()] for bus,demands in self.adjusted_emobilityload.items() if bus in buses_CH}
         emobility_demand_CH_hourly = {bus:res_change.expand_array([demand for demand in demands.values()]) for bus,demands in self.adjusted_emobilityload.items() if bus in buses_CH}
@@ -3371,6 +3478,10 @@ class DataImport(object):
         heatpump_demand_flex_portion_All_hourly = {bus:res_change.expand_array([demand for demand in demands.values()]) for bus,demands in self.adjusted_heatpumpload_flexibleportion.items()}
         res.saveLoadGenerationTimeseriesNames_CSV(heatpump_demand_flex_portion_All_hourly, 'LoadHeatPump_BeforeShift_FlexiblePortion_hourly_ALL_LP.csv', regions, names)
 
+        if config.export_parquet:
+            res.saveLabelledTable(heatpump_demand_flex_portion_All_hourly, 'LoadHeatPump_BeforeShift_FlexiblePortion_hourly_ALL_LP.csv', 'MWh', bus_labels)
+
+
         """
         16.6 output: nodal demand in CH with bus/canton info (hourly)
         """
@@ -3395,6 +3506,10 @@ class DataImport(object):
         """
         hourly_demand_original = {bus:res_change.expand_array([demand for demand in demands.values()]) for bus,demands in self.original_load.items()}
         res.saveLoadGenerationTimeseriesNames_CSV(hourly_demand_original, 'DemandOriginal_hourly_ALL.csv', regions, names)
+
+        if config.export_parquet:
+            res.saveLabelledTable(hourly_demand_original, 'DemandOriginal_hourly_ALL.csv', 'MWh', bus_labels)
+
 
         """
         output: nodal pv injection from DistIv in CH with bus/canton info (hourly)
@@ -3462,7 +3577,7 @@ class DataImport(object):
         combined_list_built = [item for item in combined_list if item not in units_not_built and item not in P2X_built] #we have a different cost f-n for P2X, NET not included here in combined_list
         NET_built = [item for item in net if item not in units_not_built]
         
-        if config.duals_required:
+        if config.force_resolve_market_stage:
             #fix all binary variables (UC and investments in conventional units and/or transmission lines) as well as all continuous variables relating to investments in continuous generators/storages
             UnitsBuilt = cg_CH_noUC.get_gens_built()
             for Id, value in UnitsBuilt.items():
@@ -3483,6 +3598,10 @@ class DataImport(object):
                 BatteriesBuilt = batteries2.get_batteries_built()
                 for Id, value in BatteriesBuilt.items():
                     batteries2.model.BattInv[Id].fix(value)
+
+            # The fixed capacities are rounded up to the whole MW, so a ceiling that
+            # bound in the investment stage would make this re-solve infeasible.
+            fleet_capacity.deactivate_constraint(opt.model, capped_fleets)
             
             if candidates_NET:
                 NETUnitsBuilt = NET1.get_DAC_inv()
@@ -3577,6 +3696,10 @@ class DataImport(object):
                 )
             DCPF.activate_PV_target()
             DCPF.deactivate_RES_target()
+            # Same reason as the two targets above: the re-solve fixes the
+            # investment and rounds small capacities to zero, which can push a
+            # just-met floor under its target.
+            min_local_gen.deactivate(opt.model, mlg)
 
             if any(len(x) != 0 for x in nodemand_buses):
                 print('.... There are buses with negative demand...solving the LP by adding a cost component for DistIv injections...')    
@@ -3691,1024 +3814,1149 @@ class DataImport(object):
             # 17.3 Saving the results of the LP re-solve (reserve prices, electricity prices, duals, etc.)
             # Exporting results to CSV files (including all parameters and variables and some duals, faster than the main approach, disconnected from the webviewer)
             logging.debug("Saving all variables and parameters to CSV files...")
-            saveVarParDualsCsv(opt.model, results_folder)
+            if config.export_raw_model_details:
+                saveVarParDuals(opt.model, results_folder, export_duals_all=config.export_duals_all)
             duration_log_dict['17-3Ali'] = (time.time() - time_restarted)/60 #time in minutes
             logging.debug("Within GetOptimization, 17.3 Saving all variables and parameters to CSV files took %.2f minutes" % duration_log_dict['17-3Ali'])
             time_restarted = time.time()
-            logging.debug("Original exporting approach started ...")
-            """
-            output: reserve prices
-            """      
-            res.savePriceTimeseries(opt.get_FRRup_dual(baseMVA),'FRRupPrice_tpRes_CH.xlsx', 'FRRup_price_CHF_per_MWh', 'CH')
-            res.savePriceTimeseries(opt.get_FRRdown_dual(baseMVA),'FRRdownPrice_tpRes_CH.xlsx', 'FRRdown_price_CHF_per_MWh', 'CH')
-            res.savePriceTimeseries(opt.get_RRup_dual(baseMVA), 'RRupPrice_tpRes_CH.xlsx', 'RRup_price_CHF_per_MWh', 'CH')            
-            res.savePriceTimeseries(opt.get_RRdown_dual(baseMVA),'RRdownPrice_tpRes_CH.xlsx',  'RRdown_price_CHF_per_MWh', 'CH')
+        else:
+            # The LP re-solve is skipped, but we still need the LP Param objects on the model
+            # (FuelPriceLP, CO2PriceLP, etc.) because the export section below calls
+            # get_hourly_gencost_LP / get_hourly_gencost_P2G2P_LP / _NET_LP / _conv_LP,
+            # which raise an exception if those params are missing.
+            # Calling the *_disagg_LP methods here is purely for that side effect;
+            # the returned Pyomo expressions are discarded.
+            opt.get_operational_costs_disagg_LP(combined_list_built,
+                {k:fuelprice_timeseries[k] for k in combined_list_built},
+                {k:self.generators[k]['GenEffic'] for k in combined_list_built},
+                {k:co2price_timeseries[k] for k in combined_list_built},
+                {k:self.generators[k]['CO2Rate'] for k in combined_list_built},
+                {k:self.generators[k]['VOM_Cost'] for k in combined_list_built},
+                baseMVA)
+            P2X1.get_operational_costs_P2G2P_disagg_LP(P2X_built,
+                {k:fuelprice_timeseries[k] for k in P2X_built},
+                {k:self.generators[k]['GenEffic'] for k in P2X_built},
+                {k:co2price_timeseries[k] for k in P2X_built},
+                {k:self.generators[k]['CO2Rate'] for k in P2X_built},
+                {k:self.generators[k]['VOM_Cost'] for k in P2X_built},
+                {k:self.generators[k]['VOM_methdac'] for k in P2X_built},
+                baseMVA)
+            P2X1.get_import_costs_P2G2P_disagg_LP(candidates_P2X,
+                {k:h2importprice_timeseries[k] for k in candidates_P2X},
+                {k:ch4importprice_timeseries[k] for k in candidates_P2X},
+                baseMVA)
+            NET1.get_operational_costs_NET_disagg_LP(NET_built,
+                {k:fuelprice_timeseries[k] for k in NET_built},
+                {k:self.generators[k]['GenEffic'] for k in NET_built},
+                {k:co2price_timeseries[k] for k in NET_built},
+                {k:self.generators[k]['CO2Rate'] for k in NET_built},
+                {k:self.generators[k]['VOM_Cost'] for k in NET_built},
+                baseMVA)
+            cg.get_operational_costs_conv_disagg_LP(nuclear_CH_exist,
+                {k:self.generators[k]['StartCost'] for k in nuclear_CH_exist},
+                {k:fuelprice_timeseries[k] for k in nuclear_CH_exist},
+                {k:self.generators[k]['GenEffic'] for k in nuclear_CH_exist},
+                {k:co2price_timeseries[k] for k in nuclear_CH_exist},
+                {k:self.generators[k]['CO2Rate'] for k in nuclear_CH_exist},
+                {k:self.generators[k]['VOM_Cost'] for k in nuclear_CH_exist},
+                baseMVA)
+        logging.debug("Original exporting approach started ...")
+        """
+        output: reserve prices
+        """      
+        res.savePriceTimeseries(opt.get_FRRup_dual(baseMVA),'FRRupPrice_tpRes_CH.xlsx', 'FRRup_price_CHF_per_MWh', 'CH')
+        res.savePriceTimeseries(opt.get_FRRdown_dual(baseMVA),'FRRdownPrice_tpRes_CH.xlsx', 'FRRdown_price_CHF_per_MWh', 'CH')
+        res.savePriceTimeseries(opt.get_RRup_dual(baseMVA), 'RRupPrice_tpRes_CH.xlsx', 'RRup_price_CHF_per_MWh', 'CH')            
+        res.savePriceTimeseries(opt.get_RRdown_dual(baseMVA),'RRdownPrice_tpRes_CH.xlsx',  'RRdown_price_CHF_per_MWh', 'CH')
 
-            """
-            output: electricity prices
-            """      
-            swiss_buses = set()             #NOTE: why redefined? 
-            neighbours_buses = set()        #NOTE: why redefined? 
-            for Id, row in enumerate(self.buses):
-                if row['Country'] == 'CH':
-                    swiss_buses.add(Id)
-                else: 
-                    neighbours_buses.add(Id)
-            res.savePriceTimeseries(opt.get_nodal_dual(swiss_buses, baseMVA, config.single_electric_node), 'ElPrice_tpRes_CH.xlsx')
-            res.savePriceTimeseries(opt.get_nodal_dual(neighbours_buses, baseMVA), 'ElPrice_tpRes_Neighbours.xlsx') 
+        """
+        output: electricity prices
+        """      
+        swiss_buses = set()             #NOTE: why redefined? 
+        neighbours_buses = set()        #NOTE: why redefined? 
+        for Id, row in enumerate(self.buses):
+            if row['Country'] == 'CH':
+                swiss_buses.add(Id)
+            else: 
+                neighbours_buses.add(Id)
+        res.savePriceTimeseries(opt.get_nodal_dual(swiss_buses, baseMVA, config.single_electric_node), 'ElPrice_tpRes_CH.xlsx')
+        res.savePriceTimeseries(opt.get_nodal_dual(neighbours_buses, baseMVA), 'ElPrice_tpRes_Neighbours.xlsx') 
 
-            nodal_CH_hourly = {}
-            for key,row in opt.get_nodal_dual(swiss_buses, baseMVA, config.single_electric_node).items():
-                nodal_CH_hourly[key] = list(res_change.expand_array(row))
-            res.savePriceTimeseries(nodal_CH_hourly, 'ElPrice_hourly_CH.xlsx')
+        nodal_CH_hourly = {}
+        for key,row in opt.get_nodal_dual(swiss_buses, baseMVA, config.single_electric_node).items():
+            nodal_CH_hourly[key] = list(res_change.expand_array(row))
+        res.savePriceTimeseries(nodal_CH_hourly, 'ElPrice_hourly_CH.xlsx')
 
-            nodal_CH_tpRes = {}
-            for key,row in opt.get_nodal_dual(swiss_buses, baseMVA, config.single_electric_node).items():
-                nodal_CH_tpRes[key] = row
-            
-            replace_price_CH = 2*281.3 #NOTE: must be a parameter! (twice as expensive as the most expensive non-DNS unit in CH for the given scenario year)
-            nodal_CH_hourly_adjusted_DistIvABM = {}
-            for k, v in nodal_CH_hourly.items():
-                nodal_CH_hourly_adjusted_DistIvABM[k]=list(min(replace_price_CH, i) for i in v) #cap the price
-            for k, v in nodal_CH_hourly_adjusted_DistIvABM.items():
-                nodal_CH_hourly_adjusted_DistIvABM[k]=list(max(0, i) for i in v) #no negative prices sent to DistIv/ABM (each negative price entry is substituted with 0)
-            res.savePriceTimeseries(nodal_CH_hourly_adjusted_DistIvABM, 'ElPrice_hourly_adjustedDistIvABM_CH.xlsx') 
-
-            nodal_CH_tpRes_adjusted_DistIvABM = {}
-            for k, v in nodal_CH_tpRes.items():
-                nodal_CH_tpRes_adjusted_DistIvABM[k]=list(min(replace_price_CH, i) for i in v)
-            for k, v in nodal_CH_tpRes_adjusted_DistIvABM.items():
-                nodal_CH_tpRes_adjusted_DistIvABM[k]=list(max(0, i) for i in v) #no negative prices sent to DistIv/ABM (each negative price entry is substituted with 0)  
-            res.savePriceTimeseries(nodal_CH_tpRes_adjusted_DistIvABM, 'ElPrice_tpRes_adjustedDistIvABM_CH.xlsx')
-
-            nodal_neighbours_hourly = {}
-            for key,row in opt.get_nodal_dual(neighbours_buses, baseMVA).items():
-                nodal_neighbours_hourly[key] = list(res_change.expand_array(row))
-            res.savePriceTimeseries(nodal_neighbours_hourly, 'ElPrice_hourly_Neighbours.xlsx')
-            
-            replace_price_neighbours = 2*324.9 #NOTE: must be a parameter! (twice as expensive as the most expensive non-DNS unit in the neighbouring country for the given scenario year)
-            nodal_neighbours_hourly_adjusted_DistIvABM = {}
-            for k, v in nodal_neighbours_hourly.items():
-                nodal_neighbours_hourly_adjusted_DistIvABM[k]=list(min(replace_price_neighbours, i) for i in v)
-            for k, v in nodal_neighbours_hourly_adjusted_DistIvABM.items():
-                nodal_neighbours_hourly_adjusted_DistIvABM[k]=list(max(0, i) for i in v) #no negative prices sent to DistIv/ABM (each negative price entry is substituted with 0)     
-            res.savePriceTimeseries(nodal_neighbours_hourly_adjusted_DistIvABM, 'ElPrice_hourly_adjustedDistIvABM_Neighbours.xlsx')
-
-            nodal_neighbours_tpRes = {}
-            for key,row in opt.get_nodal_dual(neighbours_buses, baseMVA).items():
-                nodal_neighbours_tpRes[key] = row
-
-            nodal_neighbours_tpRes_adjusted_DistIvABM = {}
-            for k, v in nodal_neighbours_tpRes.items():
-                nodal_neighbours_tpRes_adjusted_DistIvABM[k]=list(min(replace_price_neighbours, i) for i in v)
-            for k, v in nodal_neighbours_tpRes_adjusted_DistIvABM.items():
-                nodal_neighbours_tpRes_adjusted_DistIvABM[k]=list(max(0, i) for i in v) #no negative prices sent to DistIv/ABM (each negative price entry is substituted with 0)
-            res.savePriceTimeseries(nodal_neighbours_tpRes_adjusted_DistIvABM, 'ElPrice_tpRes_adjustedDistIvABM_Neighbours.xlsx')
-
-            """
-            output: winter net import dual
-            """
-            if config.winterNetImport != 0:
-                opt.print_duals_net_winter_import(baseMVA)
-
-            """
-            output: generation per generator ALL (hourly) and also per country (hourly)
-            """
-            country_info = [{k:self.generators[k]['Country'] for k in range(len(self.generators))}]
-            cantonal_info = [{k:self.generators[k]['SubRegion'] for k in range(len(self.generators))}]
-            technology_info = [{k:self.generators[k]['Technology'] for k in range(len(self.generators))}]
-            name_info = [{k:self.generators[k]['GenName'] for k in range(len(self.generators))}]
-            d_generation_per_gen_full_LP = {}
-            d_consumption_per_gen_full_LP = {}
-            d_curtailment_per_gen_full_LP = {}
-            for i in range(len(self.generators)):
-                d_generation_per_gen_full_LP[i] = list(res_change.expand_array(opt.get_generator_power(i)*baseMVA))
-                d_consumption_per_gen_full_LP[i] = list(res_change.expand_array(opt.get_generator_power_consumed(i)*baseMVA))
-            for Id, row in enumerate(self.generators):
-                if row['UnitType'] == 'Dispatchable' and row['Technology'] not in hydro_storage_technologies:
-                    d_curtailment_per_gen_full_LP[Id] = [0] * config.timeperiods #no curtailments for dispatchable gens (could have for Dam and Pump)
-                if row['UnitType'] == 'Dispatchable' and row['Technology'] in hydro_storage_technologies: 
-                    d_curtailment_per_gen_full_LP[Id] = list(res_change.expand_array(hydro.get_spill(Id)*baseMVA))  #Hydro Dam and Pump
-                if row['UnitType'] == 'NonDispatchable' and row['Technology'] == 'RoR':
-                    d_curtailment_per_gen_full_LP[Id] = list(res_change.expand_array(RES.get_ROR_curtailments(Id)*baseMVA))    #existing RoR
-                if row['UnitType'] == 'NonDispatchable' and row['Technology'] in wind_technologies and row['CandidateUnit'] == 0: 
-                    d_curtailment_per_gen_full_LP[Id] = list(res_change.expand_array(RES.get_wind_curtailments(Id)*baseMVA))   #existing wind
-                if row['UnitType'] == 'NonDispatchable' and row['Technology'] in solar_technologies and row['CandidateUnit'] == 0: 
-                    d_curtailment_per_gen_full_LP[Id] = list(res_change.expand_array(RES.get_solar_curtailments(Id)*baseMVA))  #existing solar
-                if row['UnitType'] == 'NonDispatchable' and row['CandidateUnit'] == 1:
-                    d_curtailment_per_gen_full_LP[Id] = list(res_change.expand_array(investment.get_curtailments_newRES(Id)*baseMVA))  #all candidate non-dispatchable
-            
-            d_generation_consumption_per_gen_full_LP = {}
-            for k, list_timeseries in d_generation_per_gen_full_LP.items():
-                d_generation_consumption_per_gen_full_LP[k] = [x - y for x,y in zip(list_timeseries,d_consumption_per_gen_full_LP[k])]
-                    
-            res.saveLoadGenerationTimeseriesNames_Excel(d_generation_per_gen_full_LP, 'GenerationPerGen_hourly_ALL_LP.xlsx', 'Generation_MWh', country_info, technology_info)
-            res.saveLoadGenerationTimeseriesNamesPlus_Excel(d_generation_per_gen_full_LP, 'GenerationPerGenGasNet_hourly_ALL_LP.xlsx', 'Generation_MWh', country_info, technology_info, name_info)
-            res.saveLoadGenerationTimeseriesNamesPlus_Excel(d_generation_per_gen_full_LP, 'GenerationPerGenCANTONS_hourly_ALL_LP.xlsx', 'Generation_MWh', country_info, cantonal_info, technology_info)
-            res.saveLoadGenerationTimeseriesNames_Excel(d_consumption_per_gen_full_LP, 'ConsumptionPerGen_full_ALL_LP.xlsx', 'Consumption_MWh', country_info, technology_info)
-            res.saveLoadGenerationTimeseriesNamesPlus_Excel(d_consumption_per_gen_full_LP, 'ConsumptionPerGenCANTONS_hourly_ALL_LP.xlsx', 'Consumption_MWh', country_info, cantonal_info, technology_info)
-            res.saveLoadGenerationTimeseriesNames_Excel(d_generation_consumption_per_gen_full_LP, 'GenerationConsumptionPerGen_hourly_ALL_LP.xlsx', 'GenerationConsumption_MWh', country_info, technology_info)
-            res.saveLoadGenerationTimeseriesNamesPlus_Excel(d_generation_consumption_per_gen_full_LP, 'GenerationConsumptionPerGenGenNames_hourly_ALL_LP.xlsx', 'GenerationConsumption_MWh', country_info, technology_info, name_info)
-            res.saveLoadGenerationTimeseriesNamesPlus_Excel(d_curtailment_per_gen_full_LP, 'CurtailmentPerGen_hourly_ALL_LP.xlsx', 'Curtailment_MWh', country_info, technology_info, name_info)
-            
-            #required by the webviewer
-            d_generation_per_gen_full_LP_df = pd.read_excel(
-                os.path.join(
-                    results_folder,
-                    "GenerationPerGen_hourly_ALL_LP.xlsx"
-                )
-            )
-            d_generation_per_gen_full_LP_df_t = d_generation_per_gen_full_LP_df.transpose()
-            #only CH generators/storages
-            d_generation_per_gen_full_LP_df_CH = d_generation_per_gen_full_LP_df_t[d_generation_per_gen_full_LP_df_t[0] == "CH"]
-            d_generation_per_gen_full_LP_df_CH2 = d_generation_per_gen_full_LP_df_CH.groupby([1]).sum()
-            d_generation_per_gen_full_LP_df_CH_f = d_generation_per_gen_full_LP_df_CH2.transpose()
-            d_generation_per_gen_full_LP_df_CH_f.to_csv(
-                os.path.join(
-                    results_folder,
-                    "GenerationPerGenType_hourly_CH_LP.csv"
-                )
-            ) #CH tag is copied 
-            #only DE generators/storages
-            d_generation_per_gen_full_LP_df_DE = d_generation_per_gen_full_LP_df_t[d_generation_per_gen_full_LP_df_t[0] == "DE"]
-            d_generation_per_gen_full_LP_df_DE2 = d_generation_per_gen_full_LP_df_DE.groupby([1]).sum()
-            d_generation_per_gen_full_LP_df_DE_f = d_generation_per_gen_full_LP_df_DE2.transpose()
-            d_generation_per_gen_full_LP_df_DE_f.to_csv(
-                os.path.join(
-                    results_folder,
-                    "GenerationPerGenType_hourly_DE_LP.csv"
-                )
-            )
-            #only IT generators/storages
-            d_generation_per_gen_full_LP_df_IT = d_generation_per_gen_full_LP_df_t[d_generation_per_gen_full_LP_df_t[0] == "IT"]
-            d_generation_per_gen_full_LP_df_IT2 = d_generation_per_gen_full_LP_df_IT.groupby([1]).sum()
-            d_generation_per_gen_full_LP_df_IT_f = d_generation_per_gen_full_LP_df_IT2.transpose()
-            d_generation_per_gen_full_LP_df_IT_f.to_csv(
-                os.path.join(
-                    results_folder,
-                    "GenerationPerGenType_hourly_IT_LP.csv"
-                )
-            )
-            #only AT generators/storages
-            d_generation_per_gen_full_LP_df_AT = d_generation_per_gen_full_LP_df_t[d_generation_per_gen_full_LP_df_t[0] == "AT"]
-            d_generation_per_gen_full_LP_df_AT2 = d_generation_per_gen_full_LP_df_AT.groupby([1]).sum()
-            d_generation_per_gen_full_LP_df_AT_f = d_generation_per_gen_full_LP_df_AT2.transpose()
-            d_generation_per_gen_full_LP_df_AT_f.to_csv(
-                os.path.join(
-                    results_folder,
-                    "GenerationPerGenType_hourly_AT_LP.csv"
-                )
-            )
-            #only FR generators/storages
-            d_generation_per_gen_full_LP_df_FR = d_generation_per_gen_full_LP_df_t[d_generation_per_gen_full_LP_df_t[0] == "FR"]
-            d_generation_per_gen_full_LP_df_FR2 = d_generation_per_gen_full_LP_df_FR.groupby([1]).sum()
-            d_generation_per_gen_full_LP_df_FR_f = d_generation_per_gen_full_LP_df_FR2.transpose()
-            d_generation_per_gen_full_LP_df_FR_f.to_csv(
-                os.path.join(
-                    results_folder,
-                    "GenerationPerGenType_hourly_FR_LP.csv"
-                )
-            )
-
-            #curtailment per node
-            #dict with keys - node names and values all gen Ids of the gens at the node - TO DO
-
-            """
-            output: operation costs per generator (hourly)
-            """ 
-            d_generationcost_timeseries_hourly_LP = {}
-            for Id, row in enumerate(self.generators):
-                if Id in combined_list_built:
-                    d_generationcost_timeseries_hourly_LP[Id] = list(res_change.expand_array(opt.get_hourly_gencost_LP(Id)))
-                if Id in P2X_built: 
-                    d_generationcost_timeseries_hourly_LP[Id] = list(res_change.expand_array(P2X1.get_hourly_gencost_P2G2P_LP(Id)))
-                if Id in NET_built:
-                    d_generationcost_timeseries_hourly_LP[Id] = list(res_change.expand_array(NET1.get_hourly_gencost_NET_LP(Id)))    
-                if Id in nuclear_CH_exist: 
-                    d_generationcost_timeseries_hourly_LP[Id] = list(res_change.expand_array(cg.get_hourly_gencost_conv_LP(Id)))
-                if Id in units_not_built: #unit is not built (incl P2G2P not built)
-                    d_generationcost_timeseries_hourly_LP[Id] = [0] * config.timeperiods
-            res.saveLoadGenerationTimeseriesNamesPlus_Excel(d_generationcost_timeseries_hourly_LP, 'GenerationCostPerGen_hourly_ALL_LP.xlsx', 'GenCost_EUR', country_info, technology_info, name_info)
-
-            
-            """
-            output: batteries state of charge in CH (hourly)
-            """
-            storage_value_batt_exist_CH_LP = {}
-            for i in existing_batteries:
-                storage_value_batt_exist_CH_LP[i] = list(res_change.expand_array(batteries1.get_battery_SoC(i)*baseMVA))# MWh
-            df_storageBattExistCH = pd.DataFrame.from_dict(storage_value_batt_exist_CH_LP)
-            storage_value_batt_cand_CH_LP = {}
-            for i in candidates_batteries:
-                storage_value_batt_cand_CH_LP[i] = list(res_change.expand_array(batteries2.get_battery_SoC_inv(i)*baseMVA))# MWh
-            df_storageBattCandCH = pd.DataFrame.from_dict(storage_value_batt_cand_CH_LP)
-            res.saveExportsImportsMultiple_Excel([df_storageBattExistCH,df_storageBattCandCH],['BattSoC_hourly_existing','BattSoC_hourly_candidate'],'BattSoC_hourly_ALL_LP.xlsx')
-
-            """
-            output: cumulative storage level in CH (hourly and monthly)  
-            """
-            hourly_inflows_dams = {k:renewables_timeseries[k] for k in hydro_Dam}  # timeseries of dam inflows
-            storage_value_dams_CH_LP = {}
-            for i in hydro_Dam_CH:
-                if i in hourly_inflows_dams:
-                    storage_value_dams_CH_LP[i] = list(res_change.expand_soc_array(hydro.get_battery_state(i)*baseMVA))# MWh
-            df_storageCH = pd.DataFrame.from_dict(storage_value_dams_CH_LP)
+        nodal_CH_tpRes = {}
+        for key,row in opt.get_nodal_dual(swiss_buses, baseMVA, config.single_electric_node).items():
+            nodal_CH_tpRes[key] = row
         
-            hourly_inflows_pumps = {k:renewables_timeseries[k] for k in hydro_Pumped_CH_notdaily}  # timeseries of dam inflows
-            storage_value_pumps_CH_LP = {}
-            for i in hydro_Pumped_CH_notdaily:
-                if i in hourly_inflows_pumps:
-                    storage_value_pumps_CH_LP[i] = list(res_change.expand_soc_array(hydro.get_battery_state(i)*baseMVA))# MWh
-            df_storage2CH = pd.DataFrame.from_dict(storage_value_pumps_CH_LP)
+        replace_price_CH = 2*281.3 #NOTE: must be a parameter! (twice as expensive as the most expensive non-DNS unit in CH for the given scenario year)
+        nodal_CH_hourly_adjusted_DistIvABM = {}
+        for k, v in nodal_CH_hourly.items():
+            nodal_CH_hourly_adjusted_DistIvABM[k]=list(min(replace_price_CH, i) for i in v) #cap the price
+        for k, v in nodal_CH_hourly_adjusted_DistIvABM.items():
+            nodal_CH_hourly_adjusted_DistIvABM[k]=list(max(0, i) for i in v) #no negative prices sent to DistIv/ABM (each negative price entry is substituted with 0)
+        res.savePriceTimeseries(nodal_CH_hourly_adjusted_DistIvABM, 'ElPrice_hourly_adjustedDistIvABM_CH.xlsx') 
+
+        nodal_CH_tpRes_adjusted_DistIvABM = {}
+        for k, v in nodal_CH_tpRes.items():
+            nodal_CH_tpRes_adjusted_DistIvABM[k]=list(min(replace_price_CH, i) for i in v)
+        for k, v in nodal_CH_tpRes_adjusted_DistIvABM.items():
+            nodal_CH_tpRes_adjusted_DistIvABM[k]=list(max(0, i) for i in v) #no negative prices sent to DistIv/ABM (each negative price entry is substituted with 0)  
+        res.savePriceTimeseries(nodal_CH_tpRes_adjusted_DistIvABM, 'ElPrice_tpRes_adjustedDistIvABM_CH.xlsx')
+
+        nodal_neighbours_hourly = {}
+        for key,row in opt.get_nodal_dual(neighbours_buses, baseMVA).items():
+            nodal_neighbours_hourly[key] = list(res_change.expand_array(row))
+        res.savePriceTimeseries(nodal_neighbours_hourly, 'ElPrice_hourly_Neighbours.xlsx')
         
-            hourly_inflows_pumps_daily = {k:renewables_timeseries[k] for k in hydro_Pumped_CH_daily}  # timeseries of dam inflows
-            storage_value_pumps_daily_CH_LP = {}
-            for i in hydro_Pumped_CH_daily:
-                if i in hourly_inflows_pumps_daily:
-                    storage_value_pumps_daily_CH_LP[i] = list(res_change.expand_soc_array(hydro.get_battery_state(i)*baseMVA/config.resolution_in_days))# MWh        
-            df_storage3CH = pd.DataFrame.from_dict(storage_value_pumps_daily_CH_LP)  
-              
-            res.saveExportsImportsMultiple_Excel([df_storageCH,df_storage2CH,df_storage3CH],['DamLevel_hourly_CH','PumpLevel_hourly_CH','DailyPumpLevel_hourly_CH'],'Reservoirs_hourly_CH_LP.xlsx')
+        replace_price_neighbours = 2*324.9 #NOTE: must be a parameter! (twice as expensive as the most expensive non-DNS unit in the neighbouring country for the given scenario year)
+        nodal_neighbours_hourly_adjusted_DistIvABM = {}
+        for k, v in nodal_neighbours_hourly.items():
+            nodal_neighbours_hourly_adjusted_DistIvABM[k]=list(min(replace_price_neighbours, i) for i in v)
+        for k, v in nodal_neighbours_hourly_adjusted_DistIvABM.items():
+            nodal_neighbours_hourly_adjusted_DistIvABM[k]=list(max(0, i) for i in v) #no negative prices sent to DistIv/ABM (each negative price entry is substituted with 0)     
+        res.savePriceTimeseries(nodal_neighbours_hourly_adjusted_DistIvABM, 'ElPrice_hourly_adjustedDistIvABM_Neighbours.xlsx')
 
-            #monthly
-            monthHoursComul = [24 * numOfDay - 1 for numOfDay in [31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334, 365]]
-            storagelevel_monthly_dams_LP = [sum([x[i] if i < len(x) else x[len(x) - 1] for x in storage_value_dams_CH_LP.values()]) for i in monthHoursComul]
-            storagelevel_monthly_pumps_LP = [sum([x[i] if i < len(x) else x[len(x) - 1] for x in storage_value_pumps_CH_LP.values()]) for i in monthHoursComul]
-            storagelevel_monthly_dailypumps_LP = [sum([x[i] if i < len(x) else x[len(x) - 1] for x in storage_value_pumps_daily_CH_LP.values()]) for i in monthHoursComul]
-            storagelevel_monthly_all_LP = [sum(x) for x in zip(storagelevel_monthly_dams_LP, storagelevel_monthly_pumps_LP, storagelevel_monthly_dailypumps_LP)]
+        nodal_neighbours_tpRes = {}
+        for key,row in opt.get_nodal_dual(neighbours_buses, baseMVA).items():
+            nodal_neighbours_tpRes[key] = row
+
+        nodal_neighbours_tpRes_adjusted_DistIvABM = {}
+        for k, v in nodal_neighbours_tpRes.items():
+            nodal_neighbours_tpRes_adjusted_DistIvABM[k]=list(min(replace_price_neighbours, i) for i in v)
+        for k, v in nodal_neighbours_tpRes_adjusted_DistIvABM.items():
+            nodal_neighbours_tpRes_adjusted_DistIvABM[k]=list(max(0, i) for i in v) #no negative prices sent to DistIv/ABM (each negative price entry is substituted with 0)
+        res.savePriceTimeseries(nodal_neighbours_tpRes_adjusted_DistIvABM, 'ElPrice_tpRes_adjustedDistIvABM_Neighbours.xlsx')
+
+        """
+        output: winter net import dual
+        """
+        if config.winterNetImport != 0:
+            opt.print_duals_net_winter_import(baseMVA)
+
+        """
+        output: generation per generator ALL (hourly) and also per country (hourly)
+        """
+        country_info = [{k:self.generators[k]['Country'] for k in range(len(self.generators))}]
+        cantonal_info = [{k:self.generators[k]['SubRegion'] for k in range(len(self.generators))}]
+        technology_info = [{k:self.generators[k]['Technology'] for k in range(len(self.generators))}]
+        name_info = [{k:self.generators[k]['GenName'] for k in range(len(self.generators))}]
+        # One label set for every perGen table. A sheet has room for two or three of
+        # these; a _labelled table carries all four, which is why GenerationPerGenGasNet
+        # and GenerationPerGenCANTONS need no parquet of their own.
+        pergen_labels = {'country': country_info, 'subregion': cantonal_info,
+                         'technology': technology_info, 'name': name_info}
+        d_generation_per_gen_full_LP = {}
+        d_consumption_per_gen_full_LP = {}
+        d_curtailment_per_gen_full_LP = {}
+        for i in range(len(self.generators)):
+            d_generation_per_gen_full_LP[i] = list(res_change.expand_array(opt.get_generator_power(i)*baseMVA))
+            d_consumption_per_gen_full_LP[i] = list(res_change.expand_array(opt.get_generator_power_consumed(i)*baseMVA))
+        for Id, row in enumerate(self.generators):
+            if row['UnitType'] == 'Dispatchable' and row['Technology'] not in hydro_storage_technologies:
+                d_curtailment_per_gen_full_LP[Id] = [0] * config.timeperiods #no curtailments for dispatchable gens (could have for Dam and Pump)
+            if row['UnitType'] == 'Dispatchable' and row['Technology'] in hydro_storage_technologies: 
+                d_curtailment_per_gen_full_LP[Id] = list(res_change.expand_array(hydro.get_spill(Id)*baseMVA))  #Hydro Dam and Pump
+            if row['UnitType'] == 'NonDispatchable' and row['Technology'] == 'RoR':
+                d_curtailment_per_gen_full_LP[Id] = list(res_change.expand_array(RES.get_ROR_curtailments(Id)*baseMVA))    #existing RoR
+            if row['UnitType'] == 'NonDispatchable' and row['Technology'] in wind_technologies and row['CandidateUnit'] == 0: 
+                d_curtailment_per_gen_full_LP[Id] = list(res_change.expand_array(RES.get_wind_curtailments(Id)*baseMVA))   #existing wind
+            if row['UnitType'] == 'NonDispatchable' and row['Technology'] in solar_technologies and row['CandidateUnit'] == 0: 
+                d_curtailment_per_gen_full_LP[Id] = list(res_change.expand_array(RES.get_solar_curtailments(Id)*baseMVA))  #existing solar
+            if row['UnitType'] == 'NonDispatchable' and row['CandidateUnit'] == 1:
+                d_curtailment_per_gen_full_LP[Id] = list(res_change.expand_array(investment.get_curtailments_newRES(Id)*baseMVA))  #all candidate non-dispatchable
         
-            #concatinate with monthNames
-            df_monthNames = pd.DataFrame(monthNames)         
-            df_storagelevel_monthly_dams_LP = pd.DataFrame(storagelevel_monthly_dams_LP)
-            df_storagelevel_monthly_all_LP = pd.DataFrame(storagelevel_monthly_all_LP)
-            df_storagelevel_monthly_dams_monthNames_LP = pd.concat([df_monthNames,df_storagelevel_monthly_dams_LP], axis=1)  
-            df_storagelevel_monthly_all_monthNames_LP = pd.concat([df_monthNames,df_storagelevel_monthly_all_LP], axis=1)  
-            writer = pd.ExcelWriter(
-                os.path.join(
-                    results_folder,
-                    'CumulativeStorageLevels_monthly_CH_LP.xlsx'
-                ),
-                engine='xlsxwriter'
-            )
-            df_storagelevel_monthly_all_monthNames_LP.to_excel(writer, sheet_name='MWh')
-            writer.close()
-            writer = pd.ExcelWriter(
-                os.path.join(
-                    results_folder,
-                    'DamStorageLevels_monthly_CH_LP.xlsx'
-                ),
-                engine='xlsxwriter'
-            )
-            df_storagelevel_monthly_dams_monthNames_LP.to_excel(writer, sheet_name='MWh')
-            writer.close()
-            df_storagelevel_monthly_dams_monthNames_LP.to_csv(
-                os.path.join(
-                    results_folder,
-                    'DamStorageLevels_monthly_CH_LP.csv'
-                ),
-                header=True
-            )
-
-            #only update the generated/pumped power
-            for Id, row in enumerate(generators_result_list):
-                generated = [n if n > 0 else 0 for n in list(res_change.expand_array(opt.get_generator_power(Id))*baseMVA)]
-                pumped = [n if n > 0 else 0 for n in list(res_change.expand_array(opt.get_generator_power_consumed(Id))*baseMVA)]
-                # Fill generated and pumped with zeros for one year.
-                generated = generated + [0 for _ in range(min(0, numOfHours[12] - len(generated)))]
-                pumped = pumped + [0 for _ in range(min(0, numOfHours[12] - len(pumped)))]
-                row.update({u'Tot_Pgen_MWh':int(sum(generated))})
-                row.update({u'Tot_Ppump_MWh':int(sum(pumped))})
-                for i in range(12):
-                    row.update({u'Pgen_'+monthNames[i]+u'_MWh':int(sum(generated[numOfHours[i]:numOfHours[i+1]]))})
-                    row.update({u'Ppump_'+monthNames[i]+u'_MWh':int(sum(pumped[numOfHours[i]:numOfHours[i+1]]))})
-                if Id in combined_list_built:
-                    gencost = [n if n > 0 else 0 for n in list(res_change.expand_array(opt.get_hourly_gencost_LP(Id)))]
-                    row.update({u'Tot_OpCost_CHF':int(sum(gencost))})
-                if Id in P2X_built:
-                    gencost = [n if n > 0 else 0 for n in list(res_change.expand_array(P2X1.get_hourly_gencost_P2G2P_LP(Id)))]
-                    row.update({u'Tot_OpCost_CHF':int(sum(gencost))})
-                if Id in NET_built:
-                    gencost = [n if n > 0 else 0 for n in list(res_change.expand_array(NET1.get_hourly_gencost_NET_LP(Id)))]
-                    row.update({u'Tot_OpCost_CHF':int(sum(gencost))})                    
-                if Id in nuclear_CH_exist: 
-                    gencost = [n if n > 0 else 0 for n in list(res_change.expand_array(cg.get_hourly_gencost_conv_LP(Id)))]
-                    row.update({u'Tot_OpCost_CHF':int(sum(gencost))})
-                if Id in units_not_built: #unit is not built (incl P2G2P not built)
-                    row.update({u'Tot_OpCost_CHF':0}) 
-                #for i in existing_units:
-                #    if Id == i:
-                #        tot_operational_cost_EUR[Id] = row['Tot_Pgen_MWh']*row['TotVarCost'] #need to update the TotVarCost
-                #for i,inv in new_units_built.items(): 
-                #    if Id == i: 
-                #        tot_operational_cost_EUR[Id] = row['Tot_Pgen_MWh']*row['TotVarCost'] #need to update the TotVarCost
-                #for i, inv in new_nuclearunits_built.items():
-                #    if Id == i:
-                #        tot_operational_cost_EUR[Id] = row['Tot_Pgen_MWh']*row['TotVarCost'] #need to update the TotVarCost
-                #for i,inv in new_capacities_built.items():
-                #    if Id == i:
-                #        tot_operational_cost_EUR[Id] = row['Tot_Pgen_MWh']*row['TotVarCost'] #need to update the TotVarCost
-                #for i,inv in new_batteries_built.items():
-                #    if Id == i:
-                #        tot_operational_cost_EUR[Id] = row['Tot_Pgen_MWh']*row['TotVarCost'] #need to update the TotVarCost
-                #if row['NewInvestment'] == 2: #P2G2P units
-                #    tot_operational_cost_EUR[Id] = row['Tot_Pgen_MWh']*row['TotVarCost'] #only production costs from reconversion technology need to update the TotVarCost
-                #P2X operational costs
-                #row.update({u'Tot_OpCost_CHF':tot_operational_cost_EUR[Id]})
-                if row['NewInvestment'] == 2:
-                    row['Tot_InvCost_CHF'] == row['InvCost_recon_built'] + row['InvCost_electrolyzer_built']
-                    row['Tot_FOpCost_CHF'] == row['FOMCost_electrolyzer_built'] + row['FOMCost_recon_built']
-                    if row['Pmax_recon_built'] == 0 and row['Pmin_electrolyzer_built'] == 0 and row['Pmax_DACMeth_built'] == 0 and row['Emax_H2storage_built'] == 0:
-                        row.clear()
-                for k,v in new_units_built.items():
-                    if k == Id and v == 0: 
-                        row.clear()#delete rows with candidate units which are not built
-                for k,v in new_nuclearunits_built.items():
-                    if k == Id and v == 0: 
-                        row.clear()#delete rows with nuclear candidate units which are not built
-                for k,v in new_capacities_built.items():
-                    if k == Id and v == 0: 
-                        row.clear()#delete rows with candidate non dispatchable capacities which are not built
-                for k,v in new_batteries_built.items():
-                    if k == Id and v == 0:
-                        row.clear()#delete rows with candidate batteries which are not built
-
-            df = pd.DataFrame(generators_result_list)
-            df_CH = df[(df.Country == 'CH')] #only generators at Swiss nodes
-            df_CH_gens = df_CH[['idGen','Technology','Tot_Pgen_MWh','Tot_Ppump_MWh'] + ['Pgen_' + x + '_MWh' for x in monthNames] + ['Ppump_' + x + '_MWh' for x in monthNames]]
-            df_dam_gens = df_CH_gens.loc[df_CH_gens['Technology'] == 'Dam']
-            df_pumped_gens = df_CH_gens.loc[df_CH_gens['Technology'] == 'Pump']
-            df_ror_gens = df_CH_gens.loc[df_CH_gens['Technology'] == 'RoR']
-            df_nuclear_gens = df_CH_gens.loc[df_CH_gens['Technology'] == 'Nuclear']
-            df_biomass_gens = df_CH_gens.loc[df_CH_gens['Technology'] == 'Biomass']
-            df_gassc_gens = df_CH_gens.loc[df_CH_gens['Technology'] == 'GasSC']
-            df_gascc_gens = df_CH_gens.loc[df_CH_gens['Technology'] == 'GasCC']
-            df_gasCCS_gens = df_CH_gens.loc[df_CH_gens['Technology'] == 'GasCC-CCS']
-            df_solar_gens = df_CH_gens[df_CH_gens['Technology'].isin(solar_technologies)]
-            df_wind_gens = df_CH_gens[df_CH_gens['Technology'].isin(wind_technologies)]
-            df_oil_gens = df_CH_gens.loc[df_CH_gens['Technology'] == 'Oil']
-            df_batt_gens = df_CH_gens.loc[df_CH_gens['Technology'] == 'BattTSO']
-            df_p2g2p = df_CH_gens.loc[df_CH_gens['Technology'] == 'P2G2P']
-            df_dac_gens = df_CH_gens.loc[df_CH_gens['Technology'] == 'DAC']
-
-            writer = pd.ExcelWriter(
-                os.path.join(
-                    results_folder,
-                    'GenerationConsumption_monthly_CH_LP.xlsx'
-                ),
-                engine='xlsxwriter'
-            )
-            df_CH_gens.to_excel(writer, sheet_name='CH')
-            df_dam_gens.to_excel(writer, sheet_name='CH_Dams')
-            df_pumped_gens.to_excel(writer,sheet_name='CH_Pumped')
-            df_ror_gens.to_excel(writer,sheet_name='CH_RoR')
-            df_nuclear_gens.to_excel(writer,sheet_name='CH_Nuclear')
-            df_biomass_gens.to_excel(writer,sheet_name='CH_Biomass')
-            df_gassc_gens.to_excel(writer,sheet_name='CH_GasSC')
-            df_gascc_gens.to_excel(writer,sheet_name='CH_GasCC')
-            df_gasCCS_gens.to_excel(writer,sheet_name='CH_GasCC-CCS')
-            df_solar_gens.to_excel(writer,sheet_name='CH_PV')
-            df_wind_gens.to_excel(writer,sheet_name='CH_Wind')
-            df_oil_gens.to_excel(writer,sheet_name='CH_Oil')
-            df_batt_gens.to_excel(writer,sheet_name='CH_Batt')
-            df_p2g2p.to_excel(writer,sheet_name='CH_P2G2P')
-            df_dac_gens.to_excel(writer,sheet_name='CH_DAC')
-            writer.close()
-
-            #for the interface with Gemel and DistIv
-            df_CH_gens_CGE = df_CH[['Technology','Tot_Pgen_MWh','Tot_Ppump_MWh','Tot_InvCost_CHF','Tot_OpCost_CHF','Tot_FOpCost_CHF']]  #need to update the TotVarCost
-            df_CH_gens_CGE = df_CH_gens_CGE.sort_values(by=['Technology'])
-            df_CH_gens_CGE = df_CH_gens_CGE.groupby(['Technology']).agg({'Tot_Pgen_MWh':sum,'Tot_Ppump_MWh':sum,'Tot_InvCost_CHF':sum,'Tot_OpCost_CHF':sum,'Tot_FOpCost_CHF':sum})
-            writer = pd.ExcelWriter(
-                os.path.join(
-                    results_folder,
-                    'GenerationConsumption_total_CH_LP.xlsx'
-                ),
-                engine='xlsxwriter'
-            )
-            df_CH_gens_CGE.to_excel(writer, sheet_name='CH')
-            writer.close()
-            
-            """
-            output: generation/consumption per technology type in DE,AT,FR,IT (total and monthly)
-            """
-            #DE
-            df_DE = df[(df.Country == 'DE')] #only generators at DE nodes
-            df_DE_gens = df_DE[['idGen','Technology','Tot_Pgen_MWh','Tot_Ppump_MWh'] + ['Pgen_' + x + '_MWh' for x in monthNames] + ['Ppump_' + x + '_MWh' for x in monthNames]]
-            writer = pd.ExcelWriter(
-                os.path.join(
-                    results_folder,
-                    'GenerationConsumption_monthly_DE_LP.xlsx'
-                ),
-                engine='xlsxwriter'
-            )
-            df_DE_gens.to_excel(writer, sheet_name='DE')
-            writer.close()
-            #AT
-            df_AT = df[(df.Country == 'AT')] #only generators at AT nodes
-            df_AT_gens = df_AT[['idGen','Technology','Tot_Pgen_MWh','Tot_Ppump_MWh'] + ['Pgen_' + x + '_MWh' for x in monthNames] + ['Ppump_' + x + '_MWh' for x in monthNames]]
-            writer = pd.ExcelWriter(
-                os.path.join(
-                    results_folder,
-                    'GenerationConsumption_monthly_AT_LP.xlsx'
-                ),
-                engine='xlsxwriter'
-            )
-            df_AT_gens.to_excel(writer, sheet_name='AT')
-            writer.close()
-            #FR
-            df_FR = df[(df.Country == 'FR')] #only generators at FR nodes
-            df_FR_gens = df_FR[['idGen','Technology','Tot_Pgen_MWh','Tot_Ppump_MWh'] + ['Pgen_' + x + '_MWh' for x in monthNames] + ['Ppump_' + x + '_MWh' for x in monthNames]]
-            writer = pd.ExcelWriter(
-                os.path.join(
-                    results_folder,
-                    'GenerationConsumption_monthly_FR_LP.xlsx'
-                ),
-                engine='xlsxwriter'
-            )
-            df_FR_gens.to_excel(writer, sheet_name='FR')
-            writer.close()
-            #IT
-            df_IT = df[(df.Country == 'IT')] #only generators at IT nodes
-            df_IT_gens = df_IT[['idGen','Technology','Tot_Pgen_MWh','Tot_Ppump_MWh'] + ['Pgen_' + x + '_MWh' for x in monthNames] + ['Ppump_' + x + '_MWh' for x in monthNames]]
-            writer = pd.ExcelWriter(
-                os.path.join(
-                    results_folder,
-                    'GenerationConsumption_monthly_IT_LP.xlsx'
-                ),
-                engine='xlsxwriter'
-            )
-            df_IT_gens.to_excel(writer, sheet_name='IT')
-            writer.close()
-            
-            """
-            output: generators and costs in CH for eMark
-            """
-            df_EM = df_CH[['idGen','generatorPmax_MW','generatorPmin_MW','TotVarCost']] #need to update the totVarCost
-            df_EM = df_EM.rename(columns={'generatorPmax_MW':'Pmax'})
-            df_EM = df_EM.rename(columns={'generatorPmin_MW':'Pmin'})
-            writer = pd.ExcelWriter(
-                os.path.join(
-                    results_folder,
-                    'Generators_EM.xlsx'
-                ),
-                engine='xlsxwriter'
-            )
-            df_EM.to_excel(writer, sheet_name='CH')
-            writer.close()
-
-            df_EM1 = df_CH[['idGen','generatorPmax_MW','generatorPmin_MW','TotVarCost','Technology']] #need to update the totVarCost
-            df_EM1 = df_EM1.rename(columns={'generatorPmax_MW':'Pmax'})
-            df_EM1 = df_EM1.rename(columns={'generatorPmin_MW':'Pmin'})
-            df_EM1 = df_EM1.groupby('Technology').sum()
-            df_EM1.to_csv(
-                os.path.join(
-                    results_folder,
-                    "Generators_EM_agg.csv"
-                )
-            )
+        d_generation_consumption_per_gen_full_LP = {}
+        for k, list_timeseries in d_generation_per_gen_full_LP.items():
+            d_generation_consumption_per_gen_full_LP[k] = [x - y for x,y in zip(list_timeseries,d_consumption_per_gen_full_LP[k])]
                 
-            
-            """
-            output: LCOE information - new investments only
-            -- for P2G2P we add only costs related to electrolyzer and reconversion (i.e. treated as a battery)
-            """   
-            df_CH_gens_DGEP = df_CH[['Technology','Tot_FOpCost_CHF','Tot_InvCost_CHF','Tot_Pgen_MWh','NewInvestment']]
-            df_CH_gens_DGEP = df_CH_gens_DGEP[(df_CH_gens_DGEP.NewInvestment >= 1)] #only newly built generators or newly built P2G2P
-            df_CH_gens_DGEP = df_CH_gens_DGEP.sort_values(by=['Technology'])
-            df_CH_gens_DGEP = df_CH_gens_DGEP.groupby(['Technology']).agg({'Tot_FOpCost_CHF':sum,'Tot_InvCost_CHF':sum,'Tot_Pgen_MWh':sum})
-            writer = pd.ExcelWriter(
-                os.path.join(
-                    results_folder,
-                    'Investments_total_CH_LP.xlsx'
-                ),
-                engine='xlsxwriter'
+        res.saveLoadGenerationTimeseriesNames_Excel(d_generation_per_gen_full_LP, 'GenerationPerGen_hourly_ALL_LP.xlsx', 'Generation_MWh', country_info, technology_info)
+
+        if config.export_parquet:
+            res.saveLabelledTable(d_generation_per_gen_full_LP, 'GenerationPerGen_hourly_ALL_LP.xlsx', 'MWh', pergen_labels)
+
+        res.saveLoadGenerationTimeseriesNamesPlus_Excel(d_generation_per_gen_full_LP, 'GenerationPerGenGasNet_hourly_ALL_LP.xlsx', 'Generation_MWh', country_info, technology_info, name_info)
+        res.saveLoadGenerationTimeseriesNamesPlus_Excel(d_generation_per_gen_full_LP, 'GenerationPerGenCANTONS_hourly_ALL_LP.xlsx', 'Generation_MWh', country_info, cantonal_info, technology_info)
+        res.saveLoadGenerationTimeseriesNames_Excel(d_consumption_per_gen_full_LP, 'ConsumptionPerGen_full_ALL_LP.xlsx', 'Consumption_MWh', country_info, technology_info)
+
+        if config.export_parquet:
+            res.saveLabelledTable(d_consumption_per_gen_full_LP, 'ConsumptionPerGen_full_ALL_LP.xlsx', 'MWh', pergen_labels)
+
+        res.saveLoadGenerationTimeseriesNamesPlus_Excel(d_consumption_per_gen_full_LP, 'ConsumptionPerGenCANTONS_hourly_ALL_LP.xlsx', 'Consumption_MWh', country_info, cantonal_info, technology_info)
+        res.saveLoadGenerationTimeseriesNames_Excel(d_generation_consumption_per_gen_full_LP, 'GenerationConsumptionPerGen_hourly_ALL_LP.xlsx', 'GenerationConsumption_MWh', country_info, technology_info)
+        res.saveLoadGenerationTimeseriesNamesPlus_Excel(d_generation_consumption_per_gen_full_LP, 'GenerationConsumptionPerGenGenNames_hourly_ALL_LP.xlsx', 'GenerationConsumption_MWh', country_info, technology_info, name_info)
+        res.saveLoadGenerationTimeseriesNamesPlus_Excel(d_curtailment_per_gen_full_LP, 'CurtailmentPerGen_hourly_ALL_LP.xlsx', 'Curtailment_MWh', country_info, technology_info, name_info)
+
+        if config.export_parquet:
+            res.saveLabelledTable(d_curtailment_per_gen_full_LP, 'CurtailmentPerGen_hourly_ALL_LP.xlsx', 'MWh', pergen_labels)
+
+
+        #required by the webviewer
+        d_generation_per_gen_full_LP_df = pd.read_excel(
+            os.path.join(
+                results_folder,
+                "GenerationPerGen_hourly_ALL_LP.xlsx"
             )
-            df_CH_gens_DGEP.to_excel(writer, sheet_name='CH')
-            writer.close()
-            
-            """
-            output: RES curtailment of nodal distIv injections (hourly)
-            """
-            #sign is negative
-            if any(len(x) != 0 for x in nodemand_buses):
-                print('Possible curtailments in file REScurtailmentDistIv_hourly_ALL_LP.csv')
-                d_distIv_curtailment_per_bus = {}
-                for i in range(len(self.buses)):
-                    d_distIv_curtailment_per_bus[i] = list(res_change.expand_array(DCPF.get_distIv_curtailment(i)*baseMVA))  
-                res.saveLoadGenerationTimeseriesNames_Excel(d_distIv_curtailment_per_bus, 'REScurtailmentDistIv_hourly_ALL_LP.xlsx', 'MW', regions, names)
-                res.saveLoadGenerationTimeseriesNames_CSV(d_distIv_curtailment_per_bus, 'REScurtailmentDistIv_hourly_ALL_LP.csv', regions, names)
-            else:
-                d_distIv_curtailment_per_bus = {}
-                for i in range(len(self.buses)):
-                    d_distIv_curtailment_per_bus[i] = [0] * config.timeperiods 
-                print('REScurtailmentDistIv_hourly_ALL_LP.csv contains zeros')
-                res.saveLoadGenerationTimeseriesNames_CSV(d_distIv_curtailment_per_bus, 'REScurtailmentDistIv_hourly_ALL_LP.csv', regions, names)
- 
-            """
-            output: nodal load shedding for all nodes including neighbours (hourly)
-            """
-            d_load_shedding_per_bus = {}
-            for i in range(len(self.buses)):
-                d_load_shedding_per_bus[i] = list(res_change.expand_array(DCPF.get_load_shedding(i)*baseMVA))   
-            res.saveLoadGenerationTimeseriesNames_Excel(d_load_shedding_per_bus, 'LoadShedding_hourly_ALL_LP.xlsx', 'MW', regions, names)
-            res.saveLoadGenerationTimeseriesNames_CSV(d_load_shedding_per_bus, 'LoadShedding_hourly_ALL_LP.csv', regions, names)
-            
-            """
-            output: nodal load shifting for all nodes including neighbours (hourly)
-            """
-            d_load_shift_up_dsm_per_bus = {}
-            d_load_shift_down_dsm_per_bus = {}
-            d_load_shift_up_emob_per_bus = {}
-            d_load_shift_down_emob_per_bus = {}
-            d_load_emob_beforeshift_per_bus = {} # JG: input data: before shifting the EV demand
-            d_load_emob_aftershift_per_bus = {} # JG: result of the optimization: after shifting the EV demand
-            d_load_flex_heatpump_per_bus = {} # output of the optimization: optimally chosen portion of the HP demand (flexible portion of the HP demand)
-            d_load_unflex_heatpump_per_bus = {} # unflexible portion of the HP demand (defined by the 1 - flexibily percentage)
-            d_load_uncontrolled_heatpump_per_bus = {} # uncontrolled demand (input demand - just to compare witht the final controlled demand)
-            d_load_controlled_heatpump_per_bus = {} # sum of the unflexible plus the flexible demand of HP after the optimization
-            d_load_shift_up_heatpump_per_bus = {} # "shift up" of the controlled heatpump demand relative to the uncontrolled heat pump demand 
-            d_load_shift_down_heatpump_per_bus = {} # "shift down" of the controlled heatpump demand relative to the uncontrolled heat pump demand 
-            d_load_shift_up_per_bus_total = {}
-            d_load_shift_down_per_bus_total = {}
-            d_load_emob_PmaxLimit_per_bus = {}
-            d_load_emob_PminLimit_per_bus = {}
-            d_load_hp_EmaxCumulativeLimit_per_bus = {}
-            d_load_hp_EminCumulativeLimit_per_bus = {}
-                        
-            for i in range(len(self.buses)):
-                d_load_shift_up_dsm_per_bus[i] = list(res_change.expand_array(DCPF.get_loadshift_up(i)*baseMVA))
-                d_load_shift_down_dsm_per_bus[i] = list(res_change.expand_array(DCPF.get_loadshift_down(i)*baseMVA))   
-                d_load_shift_up_emob_per_bus[i] = list(res_change.expand_array(DCPF.get_emobloadshift_up(i)*baseMVA))
-                d_load_shift_down_emob_per_bus[i] = list(res_change.expand_array(DCPF.get_emobloadshift_down(i)*baseMVA))
-                d_load_emob_beforeshift_per_bus[i] = list(res_change.expand_array(DCPF.get_emobload_beforeshift(i)*baseMVA))
-                d_load_emob_aftershift_per_bus[i] = list(res_change.expand_array(DCPF.get_emobload_aftershift(i)*baseMVA))
-                d_load_flex_heatpump_per_bus[i] = list(res_change.expand_array(DCPF.get_hpflexload(i)*baseMVA))
-                d_load_uncontrolled_heatpump_per_bus[i] = list(res_change.expand_array(self.adjusted_uncontrolledheatpumpload.get(i, [0.0]*int(self.timeperiods))))  # expanding the uncontrolled heat pump demand - this is for fair comparison when tpRes>1, JG: this is the full HP demand before shifting
-                d_load_unflex_heatpump_per_bus[i] = list(res_change.expand_array(self.adjusted_heatpumpload.get(i, [0.0]*int(self.timeperiods)))) # expanding the unflex heat pump demand
-                d_load_emob_PmaxLimit_per_bus[i] = list(res_change.expand_array(DCPF.get_emobload_PmaxHourlyLimit(i)*baseMVA))
-                d_load_emob_PminLimit_per_bus[i] = list(res_change.expand_array(DCPF.get_emobload_PminHourlyLimit(i)*baseMVA))
-                d_load_hp_EmaxCumulativeLimit_per_bus[i] = list(res_change.expand_array(DCPF.get_hpload_EmaxHourlyCumulativeLimit(i)*baseMVA))
-                d_load_hp_EminCumulativeLimit_per_bus[i] = list(res_change.expand_array(DCPF.get_hpload_EminHourlyCumulativeLimit(i)*baseMVA))
-         
-            for k, list_timeseries in d_load_flex_heatpump_per_bus.items(): # calculating the controlled total heat pump power demand (unflexible + flexible portions)
-                d_load_controlled_heatpump_per_bus[k] = [x + y for x,y in zip(list_timeseries, d_load_unflex_heatpump_per_bus[k])]
-            
-            for k, list_timeseries in d_load_uncontrolled_heatpump_per_bus.items():
-                d_load_shift_up_heatpump_per_bus[k] = [abs(x - y) if (x-y < 0) else 0 for x,y in zip(list_timeseries, d_load_controlled_heatpump_per_bus[k]) ] # calculates the "shift up" of the final total controlled HP demand, with respect to the uncontrolled HP demand
-            for k, list_timeseries in d_load_uncontrolled_heatpump_per_bus.items():
-                d_load_shift_down_heatpump_per_bus[k] = [abs(x - y) if (x-y >= 0) else 0 for x,y in zip(list_timeseries, d_load_controlled_heatpump_per_bus[k]) ] # calculates the "shift down" of the final total controlled HP demand, with respect to the uncontrolled HP demand
+        )
+        d_generation_per_gen_full_LP_df_t = d_generation_per_gen_full_LP_df.transpose()
+        #only CH generators/storages
+        d_generation_per_gen_full_LP_df_CH = d_generation_per_gen_full_LP_df_t[d_generation_per_gen_full_LP_df_t[0] == "CH"]
+        d_generation_per_gen_full_LP_df_CH2 = d_generation_per_gen_full_LP_df_CH.groupby([1]).sum()
+        d_generation_per_gen_full_LP_df_CH_f = d_generation_per_gen_full_LP_df_CH2.transpose()
+        d_generation_per_gen_full_LP_df_CH_f.to_csv(
+            os.path.join(
+                results_folder,
+                "GenerationPerGenType_hourly_CH_LP.csv"
+            )
+        ) #CH tag is copied 
+        #only DE generators/storages
+        d_generation_per_gen_full_LP_df_DE = d_generation_per_gen_full_LP_df_t[d_generation_per_gen_full_LP_df_t[0] == "DE"]
+        d_generation_per_gen_full_LP_df_DE2 = d_generation_per_gen_full_LP_df_DE.groupby([1]).sum()
+        d_generation_per_gen_full_LP_df_DE_f = d_generation_per_gen_full_LP_df_DE2.transpose()
+        d_generation_per_gen_full_LP_df_DE_f.to_csv(
+            os.path.join(
+                results_folder,
+                "GenerationPerGenType_hourly_DE_LP.csv"
+            )
+        )
+        #only IT generators/storages
+        d_generation_per_gen_full_LP_df_IT = d_generation_per_gen_full_LP_df_t[d_generation_per_gen_full_LP_df_t[0] == "IT"]
+        d_generation_per_gen_full_LP_df_IT2 = d_generation_per_gen_full_LP_df_IT.groupby([1]).sum()
+        d_generation_per_gen_full_LP_df_IT_f = d_generation_per_gen_full_LP_df_IT2.transpose()
+        d_generation_per_gen_full_LP_df_IT_f.to_csv(
+            os.path.join(
+                results_folder,
+                "GenerationPerGenType_hourly_IT_LP.csv"
+            )
+        )
+        #only AT generators/storages
+        d_generation_per_gen_full_LP_df_AT = d_generation_per_gen_full_LP_df_t[d_generation_per_gen_full_LP_df_t[0] == "AT"]
+        d_generation_per_gen_full_LP_df_AT2 = d_generation_per_gen_full_LP_df_AT.groupby([1]).sum()
+        d_generation_per_gen_full_LP_df_AT_f = d_generation_per_gen_full_LP_df_AT2.transpose()
+        d_generation_per_gen_full_LP_df_AT_f.to_csv(
+            os.path.join(
+                results_folder,
+                "GenerationPerGenType_hourly_AT_LP.csv"
+            )
+        )
+        #only FR generators/storages
+        d_generation_per_gen_full_LP_df_FR = d_generation_per_gen_full_LP_df_t[d_generation_per_gen_full_LP_df_t[0] == "FR"]
+        d_generation_per_gen_full_LP_df_FR2 = d_generation_per_gen_full_LP_df_FR.groupby([1]).sum()
+        d_generation_per_gen_full_LP_df_FR_f = d_generation_per_gen_full_LP_df_FR2.transpose()
+        d_generation_per_gen_full_LP_df_FR_f.to_csv(
+            os.path.join(
+                results_folder,
+                "GenerationPerGenType_hourly_FR_LP.csv"
+            )
+        )
 
-            for k, list_timeseries in d_load_shift_up_dsm_per_bus.items():
-                d_load_shift_up_per_bus_total[k] = [x + y + z for x,y,z in zip(list_timeseries,d_load_shift_up_emob_per_bus[k], d_load_shift_up_heatpump_per_bus[k])] # added the HP "shift" in the mix
-            for k, list_timeseries in d_load_shift_down_dsm_per_bus.items():
-                d_load_shift_down_per_bus_total[k] = [x + y + z for x,y, z in zip(list_timeseries,d_load_shift_down_emob_per_bus[k], d_load_shift_down_heatpump_per_bus[k])] # added the HP "shift" in the mix
-            
-            heatpump_controlled_demand_CH_hourly = {bus:[demand for demand in demands] for bus,demands in d_load_controlled_heatpump_per_bus.items() if bus in buses_CH} # Generating the "only CH" output 
-            res.saveLoadGenerationTimeseries_Excel(heatpump_controlled_demand_CH_hourly, 'heatpumpDemand_hourly_CH.xlsx', 'CH')
-            
-            # JG: add more HP results outputs
-            heatpump_demand_aftershift_All_hourly = {bus:[demand for demand in demands] for bus,demands in d_load_controlled_heatpump_per_bus.items()} # JG: All HP demand (flexible + inflexible portions) after shifting, for all nodes
-            res.saveLoadGenerationTimeseriesNames_CSV(heatpump_demand_aftershift_All_hourly, 'LoadHeatPump_AfterShift_hourly_ALL_LP.csv', regions, names)
-            heatpump_demand_flexible_portion_aftershift_All_hourly = {bus:[demand for demand in demands] for bus,demands in d_load_flex_heatpump_per_bus.items()} # JG: HP demand flexible portions after shifting, for all nodes
-            res.saveLoadGenerationTimeseriesNames_CSV(heatpump_demand_flexible_portion_aftershift_All_hourly, 'LoadHeatPump_AfterShift_FlexiblePortion_hourly_ALL_LP.csv', regions, names)
+        #curtailment per node
+        #dict with keys - node names and values all gen Ids of the gens at the node - TO DO
 
-            res.saveLoadGenerationTimeseriesNames_Excel(d_load_shift_up_dsm_per_bus, 'LoadShiftDSMUp_hourly_ALL_LP.xlsx', 'MW', regions, names)
-            res.saveLoadGenerationTimeseriesNames_Excel(d_load_shift_down_dsm_per_bus, 'LoadShiftDSMDown_hourly_ALL_LP.xlsx', 'MW', regions, names)
-            res.saveLoadGenerationTimeseriesNames_Excel(d_load_shift_up_emob_per_bus, 'LoadShiftEmobUp_hourly_ALL_LP.xlsx', 'MW', regions, names)
-            res.saveLoadGenerationTimeseriesNames_Excel(d_load_shift_down_emob_per_bus, 'LoadShiftEmobDown_hourly_ALL_LP.xlsx', 'MW', regions, names)
-            #res.saveLoadGenerationTimeseriesNames_Excel(d_load_emob_beforeshift_per_bus, 'LoadEmob_BeforeShift_hourly_ALL_LP.xlsx', 'MW', regions, names) # JG: done above, see emobility_demand_All_hourly
-            #res.saveLoadGenerationTimeseriesNames_CSV(d_load_emob_beforeshift_per_bus, 'LoadEmob_BeforeShift_hourly_ALL_LP.csv', regions, names) # JG: done above, see emobility_demand_All_hourly
-            res.saveLoadGenerationTimeseriesNames_CSV(d_load_emob_aftershift_per_bus, 'LoadEmob_AfterShift_hourly_ALL_LP.csv', regions, names) # JG: EV demand after shifting, for all nodes
-            res.saveLoadGenerationTimeseriesNames_Excel(d_load_flex_heatpump_per_bus, 'FlexLoadHeatPump_hourly_ALL_LP.xlsx', 'MW', regions, names)
-            res.saveLoadGenerationTimeseriesNames_Excel(d_load_controlled_heatpump_per_bus, 'heatpumpDemand_hourly_ALL_LP.xlsx', 'MW', regions, names)
-            res.saveLoadGenerationTimeseriesNames_Excel(d_load_shift_up_heatpump_per_bus, 'LoadShiftHpUp_hourly_ALL_LP.xlsx', 'MW', regions, names)
-            res.saveLoadGenerationTimeseriesNames_Excel(d_load_shift_down_heatpump_per_bus, 'LoadShiftHpDown_hourly_ALL_LP.xlsx', 'MW', regions, names)
-            res.saveLoadGenerationTimeseriesNames_CSV(d_load_emob_PmaxLimit_per_bus, 'LoadEmob_PmaxLimit_hourly_ALL_LP.csv', regions, names)    # JG: EV constraint, upper limit on hourly power demand per node
-            res.saveLoadGenerationTimeseriesNames_CSV(d_load_emob_PminLimit_per_bus, 'LoadEmob_PminLimit_hourly_ALL_LP.csv', regions, names)    # JG: EV constraint, lower limit on hourly power demand per node
-            res.saveLoadGenerationTimeseriesNames_CSV(d_load_hp_EmaxCumulativeLimit_per_bus, 'LoadHeatPump_EmaxCumulativeLimit_hourly_ALL_LP.csv', regions, names)  # JG: HP constraint, upper limit on hourly cumulative energy consumption over each day per node
-            res.saveLoadGenerationTimeseriesNames_CSV(d_load_hp_EminCumulativeLimit_per_bus, 'LoadHeatPump_EminCumulativeLimit_hourly_ALL_LP.csv', regions, names)  # JG: HP constraint, lower limit on hourly cumulative energy consumption over each day per node
+        """
+        output: operation costs per generator (hourly)
+        """ 
+        d_generationcost_timeseries_hourly_LP = {}
+        for Id, row in enumerate(self.generators):
+            if Id in combined_list_built:
+                d_generationcost_timeseries_hourly_LP[Id] = list(res_change.expand_array(opt.get_hourly_gencost_LP(Id)))
+            if Id in P2X_built: 
+                d_generationcost_timeseries_hourly_LP[Id] = list(res_change.expand_array(P2X1.get_hourly_gencost_P2G2P_LP(Id)))
+            if Id in NET_built:
+                d_generationcost_timeseries_hourly_LP[Id] = list(res_change.expand_array(NET1.get_hourly_gencost_NET_LP(Id)))    
+            if Id in nuclear_CH_exist: 
+                d_generationcost_timeseries_hourly_LP[Id] = list(res_change.expand_array(cg.get_hourly_gencost_conv_LP(Id)))
+            if Id in units_not_built: #unit is not built (incl P2G2P not built)
+                d_generationcost_timeseries_hourly_LP[Id] = [0] * config.timeperiods
+        res.saveLoadGenerationTimeseriesNamesPlus_Excel(d_generationcost_timeseries_hourly_LP, 'GenerationCostPerGen_hourly_ALL_LP.xlsx', 'GenCost_EUR', country_info, technology_info, name_info)
+        if config.export_parquet:
+            res.saveLabelledTable(d_generationcost_timeseries_hourly_LP, 'GenerationCostPerGen_hourly_ALL_LP.xlsx', 'EUR', pergen_labels)
 
-            """
-            output: final load for all nodes including neighbors (load - load shedding + upshifting - downshifting)
-            -- if p2g2p units are built their hourly production/consumption is also subtracted/added to the final load sent to Cascades
-            """
-            load_timeseries_allnodes = {bus:res_change.expand_array([demand for demand in demands.values()]) for bus,demands in load_timeseries.items()}
-            d_load_minus_loadshedding_full_LP = {}
-            d_load_plus_upshifting = {}
-            d_final_load_per_node_full_LP = {}
-            for k, list_timeseries in load_timeseries_allnodes.items():
-                d_load_minus_loadshedding_full_LP[k] = [x - y for x,y in zip(list_timeseries,d_load_shedding_per_bus[k])]
-            for k, list_timeseries in d_load_minus_loadshedding_full_LP.items():
-                d_load_plus_upshifting[k] = [x + y for x,y in zip(list_timeseries,d_load_shift_up_per_bus_total[k])]
-            for k, list_timeseries in d_load_plus_upshifting.items():
-                d_final_load_per_node_full_LP[k] = [x - y for x,y in zip(list_timeseries,d_load_shift_down_per_bus_total[k])]
-            res.saveLoadGenerationTimeseriesNames_Excel(d_final_load_per_node_full_LP, 'FinalLoadCascades_hourly_ALL_LP.xlsx', 'MW', regions, names)
-            
-            #p2g2p production/consumption must be nodal in order to subtract them
 
-            """
-            output: dam production - CH and AT, DE, FR, IT (hourly)
-            """
-            dict_dams_CH = {}
-            dict_dams_ATDEFRIT = {}
-            hydro_Dam_notCH = [item for item in hydro_Dam if item in non_swiss_gens]
-            for i in hydro_Dam_CH:
-                dict_dams_CH[i] = list(res_change.expand_array(opt.get_generator_power(i)*baseMVA))
-            for i in hydro_Dam_notCH:
-                dict_dams_ATDEFRIT[i] = list(res_change.expand_array(opt.get_generator_power(i)*baseMVA))
-            res.saveLoadGenerationTimeseries_Excel(dict_dams_CH, 'DamGeneration_hourly_CH_LP.xlsx', 'CH')
-            res.saveLoadGenerationTimeseries_Excel(dict_dams_CH, 'DamGeneration_hourly_Neighbours_LP.xlsx', 'AT_DE_FR_IT')
-    
-            """
-            output: pump production/consumption - CH and AT, DE, FR, IT (hourly)
-            """
-            dict_pumps_CH_generation = {}
-            dict_pumps_CH_consumption = {}
-            dict_pumps_ATDEFRIT_generation = {}
-            dict_pumps_ATDEFRIT_consumption = {}
-            hydro_Pumped_notCH = [item for item in hydro_Pumped if item in non_swiss_gens]
-            for i in hydro_Pumped_CH:
-                dict_pumps_CH_generation[i] = list(res_change.expand_array(opt.get_generator_power(i)*baseMVA))
-                dict_pumps_CH_consumption[i] =list(res_change.expand_array(opt.get_generator_power_consumed(i)*baseMVA))
-            for i in hydro_Pumped_notCH:
-                dict_pumps_ATDEFRIT_generation[i] = list(res_change.expand_array(opt.get_generator_power(i)*baseMVA))
-                dict_pumps_ATDEFRIT_consumption[i] = list(res_change.expand_array(opt.get_generator_power_consumed(i)*baseMVA))
-            res.saveLoadGenerationTimeseries_Excel(dict_pumps_CH_generation, 'PumpGeneration_hourly_CH_LP.xlsx', 'CH')
-            res.saveLoadGenerationTimeseries_Excel(dict_pumps_CH_consumption, 'PumpConsumption_hourly_CH_LP.xlsx', 'CH')
-            res.saveLoadGenerationTimeseries_Excel(dict_pumps_ATDEFRIT_generation, 'PumpGeneration_hourly_Neighbours_LP.xlsx', 'AT_DE_FR_IT')
-            res.saveLoadGenerationTimeseries_Excel(dict_pumps_ATDEFRIT_consumption, 'PumpConsumption_hourly_Neighbours_LP.xlsx', 'AT_DE_FR_IT')
         
-            """
-            output: RES production (pv, wind and biomass) in CH (total)
-            """
-            dfRES = df_CH[['Technology','Tot_Pgen_MWh']]
-            dfRES_1 = dfRES[dfRES.Technology == "WindOn"]
-            dfRES_2 = dfRES[dfRES.Technology == "PV"]
-            dfRES_3 = dfRES[dfRES.Technology == "Biomass"]
-            dfRES_new = pd.concat([dfRES_1, dfRES_2, dfRES_3])
-            TOTALRES = dfRES_new['Tot_Pgen_MWh'].sum()
-            res.saveScalars_Excel(np.column_stack([TOTALRES]), 'RESGeneration_total_CH_LP.xlsx', 'Tot_RES_Production_MWh', 'CH')
+        """
+        output: batteries state of charge in CH (hourly)
+        """
+        storage_value_batt_exist_CH_LP = {}
+        for i in existing_batteries:
+            storage_value_batt_exist_CH_LP[i] = list(res_change.expand_array(batteries1.get_battery_SoC(i)*baseMVA))# MWh
+        df_storageBattExistCH = pd.DataFrame.from_dict(storage_value_batt_exist_CH_LP)
+        storage_value_batt_cand_CH_LP = {}
+        for i in candidates_batteries:
+            storage_value_batt_cand_CH_LP[i] = list(res_change.expand_array(batteries2.get_battery_SoC_inv(i)*baseMVA))# MWh
+        df_storageBattCandCH = pd.DataFrame.from_dict(storage_value_batt_cand_CH_LP)
+        res.saveExportsImportsMultiple_Excel([df_storageBattExistCH,df_storageBattCandCH],['BattSoC_hourly_existing','BattSoC_hourly_candidate'],'BattSoC_hourly_ALL_LP.xlsx')
+        # One labelled file per sheet, no empty columns: this workbook is written
+        # frame-as-is, and only batteries have a state of charge, so the 1531-column
+        # label table would otherwise pad ~1497 all-NaN columns.
+        if config.export_parquet:
+            res.saveLabelledTable(storage_value_batt_exist_CH_LP, 'BattSoC_existing_hourly_ALL_LP.xlsx', 'MWh', pergen_labels, write_columns_without_data=False)
+            res.saveLabelledTable(storage_value_batt_cand_CH_LP, 'BattSoC_candidate_hourly_ALL_LP.xlsx', 'MWh', pergen_labels, write_columns_without_data=False)
+
+
+        """
+        output: cumulative storage level in CH (hourly and monthly)  
+        """
+        hourly_inflows_dams = {k:renewables_timeseries[k] for k in hydro_Dam}  # timeseries of dam inflows
+        storage_value_dams_CH_LP = {}
+        for i in hydro_Dam_CH:
+            if i in hourly_inflows_dams:
+                storage_value_dams_CH_LP[i] = list(res_change.expand_soc_array(hydro.get_battery_state(i)*baseMVA))# MWh
+        df_storageCH = pd.DataFrame.from_dict(storage_value_dams_CH_LP)
+    
+        hourly_inflows_pumps = {k:renewables_timeseries[k] for k in hydro_Pumped_CH_notdaily}  # timeseries of dam inflows
+        storage_value_pumps_CH_LP = {}
+        for i in hydro_Pumped_CH_notdaily:
+            if i in hourly_inflows_pumps:
+                storage_value_pumps_CH_LP[i] = list(res_change.expand_soc_array(hydro.get_battery_state(i)*baseMVA))# MWh
+        df_storage2CH = pd.DataFrame.from_dict(storage_value_pumps_CH_LP)
+    
+        hourly_inflows_pumps_daily = {k:renewables_timeseries[k] for k in hydro_Pumped_CH_daily}  # timeseries of dam inflows
+        storage_value_pumps_daily_CH_LP = {}
+        for i in hydro_Pumped_CH_daily:
+            if i in hourly_inflows_pumps_daily:
+                storage_value_pumps_daily_CH_LP[i] = list(res_change.expand_soc_array(hydro.get_battery_state(i)*baseMVA/config.resolution_in_days))# MWh        
+        df_storage3CH = pd.DataFrame.from_dict(storage_value_pumps_daily_CH_LP)  
+          
+        res.saveExportsImportsMultiple_Excel([df_storageCH,df_storage2CH,df_storage3CH],['DamLevel_hourly_CH','PumpLevel_hourly_CH','DailyPumpLevel_hourly_CH'],'Reservoirs_hourly_CH_LP.xlsx')
+
+        if config.export_parquet:
+            res.savePlainFrame(df_storageCH, 'Reservoirs_DamLevel_hourly_CH.parquet', unit='MWh')
+            res.savePlainFrame(df_storage2CH, 'Reservoirs_PumpLevel_hourly_CH.parquet', unit='MWh')
+            res.savePlainFrame(df_storage3CH, 'Reservoirs_DailyPumpLevel_hourly_CH.parquet', unit='MWh')
+
+
+        #monthly
+        monthHoursComul = [24 * numOfDay - 1 for numOfDay in [31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334, 365]]
+        storagelevel_monthly_dams_LP = [sum([x[i] if i < len(x) else x[len(x) - 1] for x in storage_value_dams_CH_LP.values()]) for i in monthHoursComul]
+        storagelevel_monthly_pumps_LP = [sum([x[i] if i < len(x) else x[len(x) - 1] for x in storage_value_pumps_CH_LP.values()]) for i in monthHoursComul]
+        storagelevel_monthly_dailypumps_LP = [sum([x[i] if i < len(x) else x[len(x) - 1] for x in storage_value_pumps_daily_CH_LP.values()]) for i in monthHoursComul]
+        storagelevel_monthly_all_LP = [sum(x) for x in zip(storagelevel_monthly_dams_LP, storagelevel_monthly_pumps_LP, storagelevel_monthly_dailypumps_LP)]
+    
+        #concatinate with monthNames
+        df_monthNames = pd.DataFrame(monthNames)         
+        df_storagelevel_monthly_dams_LP = pd.DataFrame(storagelevel_monthly_dams_LP)
+        df_storagelevel_monthly_all_LP = pd.DataFrame(storagelevel_monthly_all_LP)
+        df_storagelevel_monthly_dams_monthNames_LP = pd.concat([df_monthNames,df_storagelevel_monthly_dams_LP], axis=1)  
+        df_storagelevel_monthly_all_monthNames_LP = pd.concat([df_monthNames,df_storagelevel_monthly_all_LP], axis=1)  
+        writer = pd.ExcelWriter(
+            os.path.join(
+                results_folder,
+                'CumulativeStorageLevels_monthly_CH_LP.xlsx'
+            ),
+            engine='xlsxwriter'
+        )
+        df_storagelevel_monthly_all_monthNames_LP.to_excel(writer, sheet_name='MWh')
+        writer.close()
+        writer = pd.ExcelWriter(
+            os.path.join(
+                results_folder,
+                'DamStorageLevels_monthly_CH_LP.xlsx'
+            ),
+            engine='xlsxwriter'
+        )
+        df_storagelevel_monthly_dams_monthNames_LP.to_excel(writer, sheet_name='MWh')
+        writer.close()
+        df_storagelevel_monthly_dams_monthNames_LP.to_csv(
+            os.path.join(
+                results_folder,
+                'DamStorageLevels_monthly_CH_LP.csv'
+            ),
+            header=True
+        )
+
+        #only update the generated/pumped power
+        for Id, row in enumerate(generators_result_list):
+            generated = [n if n > 0 else 0 for n in list(res_change.expand_array(opt.get_generator_power(Id))*baseMVA)]
+            pumped = [n if n > 0 else 0 for n in list(res_change.expand_array(opt.get_generator_power_consumed(Id))*baseMVA)]
+            # Fill generated and pumped with zeros for one year.
+            generated = generated + [0 for _ in range(min(0, numOfHours[12] - len(generated)))]
+            pumped = pumped + [0 for _ in range(min(0, numOfHours[12] - len(pumped)))]
+            row.update({u'Tot_Pgen_MWh':int(sum(generated))})
+            row.update({u'Tot_Ppump_MWh':int(sum(pumped))})
+            for i in range(12):
+                row.update({u'Pgen_'+monthNames[i]+u'_MWh':int(sum(generated[numOfHours[i]:numOfHours[i+1]]))})
+                row.update({u'Ppump_'+monthNames[i]+u'_MWh':int(sum(pumped[numOfHours[i]:numOfHours[i+1]]))})
+            if Id in combined_list_built:
+                gencost = [n if n > 0 else 0 for n in list(res_change.expand_array(opt.get_hourly_gencost_LP(Id)))]
+                row.update({u'Tot_OpCost_CHF':int(sum(gencost))})
+            if Id in P2X_built:
+                gencost = [n if n > 0 else 0 for n in list(res_change.expand_array(P2X1.get_hourly_gencost_P2G2P_LP(Id)))]
+                row.update({u'Tot_OpCost_CHF':int(sum(gencost))})
+            if Id in NET_built:
+                gencost = [n if n > 0 else 0 for n in list(res_change.expand_array(NET1.get_hourly_gencost_NET_LP(Id)))]
+                row.update({u'Tot_OpCost_CHF':int(sum(gencost))})                    
+            if Id in nuclear_CH_exist: 
+                gencost = [n if n > 0 else 0 for n in list(res_change.expand_array(cg.get_hourly_gencost_conv_LP(Id)))]
+                row.update({u'Tot_OpCost_CHF':int(sum(gencost))})
+            if Id in units_not_built: #unit is not built (incl P2G2P not built)
+                row.update({u'Tot_OpCost_CHF':0}) 
+            #for i in existing_units:
+            #    if Id == i:
+            #        tot_operational_cost_EUR[Id] = row['Tot_Pgen_MWh']*row['TotVarCost'] #need to update the TotVarCost
+            #for i,inv in new_units_built.items(): 
+            #    if Id == i: 
+            #        tot_operational_cost_EUR[Id] = row['Tot_Pgen_MWh']*row['TotVarCost'] #need to update the TotVarCost
+            #for i, inv in new_nuclearunits_built.items():
+            #    if Id == i:
+            #        tot_operational_cost_EUR[Id] = row['Tot_Pgen_MWh']*row['TotVarCost'] #need to update the TotVarCost
+            #for i,inv in new_capacities_built.items():
+            #    if Id == i:
+            #        tot_operational_cost_EUR[Id] = row['Tot_Pgen_MWh']*row['TotVarCost'] #need to update the TotVarCost
+            #for i,inv in new_batteries_built.items():
+            #    if Id == i:
+            #        tot_operational_cost_EUR[Id] = row['Tot_Pgen_MWh']*row['TotVarCost'] #need to update the TotVarCost
+            #if row['NewInvestment'] == 2: #P2G2P units
+            #    tot_operational_cost_EUR[Id] = row['Tot_Pgen_MWh']*row['TotVarCost'] #only production costs from reconversion technology need to update the TotVarCost
+            #P2X operational costs
+            #row.update({u'Tot_OpCost_CHF':tot_operational_cost_EUR[Id]})
+            if row['NewInvestment'] == 2:
+                row['Tot_InvCost_CHF'] == row['InvCost_recon_built'] + row['InvCost_electrolyzer_built']
+                row['Tot_FOpCost_CHF'] == row['FOMCost_electrolyzer_built'] + row['FOMCost_recon_built']
+                if row['Pmax_recon_built'] == 0 and row['Pmin_electrolyzer_built'] == 0 and row['Pmax_DACMeth_built'] == 0 and row['Emax_H2storage_built'] == 0:
+                    row.clear()
+            for k,v in new_units_built.items():
+                if k == Id and v == 0: 
+                    row.clear()#delete rows with candidate units which are not built
+            for k,v in new_nuclearunits_built.items():
+                if k == Id and v == 0: 
+                    row.clear()#delete rows with nuclear candidate units which are not built
+            for k,v in new_capacities_built.items():
+                if k == Id and v == 0: 
+                    row.clear()#delete rows with candidate non dispatchable capacities which are not built
+            for k,v in new_batteries_built.items():
+                if k == Id and v == 0:
+                    row.clear()#delete rows with candidate batteries which are not built
+
+        df = pd.DataFrame(generators_result_list)
+        df_CH = df[(df.Country == 'CH')] #only generators at Swiss nodes
+        df_CH_gens = df_CH[['idGen','Technology','Tot_Pgen_MWh','Tot_Ppump_MWh'] + ['Pgen_' + x + '_MWh' for x in monthNames] + ['Ppump_' + x + '_MWh' for x in monthNames]]
+        df_dam_gens = df_CH_gens.loc[df_CH_gens['Technology'] == 'Dam']
+        df_pumped_gens = df_CH_gens.loc[df_CH_gens['Technology'] == 'Pump']
+        df_ror_gens = df_CH_gens.loc[df_CH_gens['Technology'] == 'RoR']
+        df_nuclear_gens = df_CH_gens.loc[df_CH_gens['Technology'] == 'Nuclear']
+        df_biomass_gens = df_CH_gens.loc[df_CH_gens['Technology'] == 'Biomass']
+        df_gassc_gens = df_CH_gens.loc[df_CH_gens['Technology'] == 'GasSC']
+        df_gascc_gens = df_CH_gens.loc[df_CH_gens['Technology'] == 'GasCC']
+        df_gasCCS_gens = df_CH_gens.loc[df_CH_gens['Technology'] == 'GasCC-CCS']
+        df_solar_gens = df_CH_gens[df_CH_gens['Technology'].isin(solar_technologies)]
+        df_wind_gens = df_CH_gens[df_CH_gens['Technology'].isin(wind_technologies)]
+        df_oil_gens = df_CH_gens.loc[df_CH_gens['Technology'] == 'Oil']
+        df_batt_gens = df_CH_gens.loc[df_CH_gens['Technology'] == 'BattTSO']
+        df_p2g2p = df_CH_gens.loc[df_CH_gens['Technology'] == 'P2G2P']
+        df_dac_gens = df_CH_gens.loc[df_CH_gens['Technology'] == 'DAC']
+
+        writer = pd.ExcelWriter(
+            os.path.join(
+                results_folder,
+                'GenerationConsumption_monthly_CH_LP.xlsx'
+            ),
+            engine='xlsxwriter'
+        )
+        df_CH_gens.to_excel(writer, sheet_name='CH')
+        df_dam_gens.to_excel(writer, sheet_name='CH_Dams')
+        df_pumped_gens.to_excel(writer,sheet_name='CH_Pumped')
+        df_ror_gens.to_excel(writer,sheet_name='CH_RoR')
+        df_nuclear_gens.to_excel(writer,sheet_name='CH_Nuclear')
+        df_biomass_gens.to_excel(writer,sheet_name='CH_Biomass')
+        df_gassc_gens.to_excel(writer,sheet_name='CH_GasSC')
+        df_gascc_gens.to_excel(writer,sheet_name='CH_GasCC')
+        df_gasCCS_gens.to_excel(writer,sheet_name='CH_GasCC-CCS')
+        df_solar_gens.to_excel(writer,sheet_name='CH_PV')
+        df_wind_gens.to_excel(writer,sheet_name='CH_Wind')
+        df_oil_gens.to_excel(writer,sheet_name='CH_Oil')
+        df_batt_gens.to_excel(writer,sheet_name='CH_Batt')
+        df_p2g2p.to_excel(writer,sheet_name='CH_P2G2P')
+        df_dac_gens.to_excel(writer,sheet_name='CH_DAC')
+        writer.close()
+
+        #for the interface with Gemel and DistIv
+        df_CH_gens_CGE = df_CH[['Technology','Tot_Pgen_MWh','Tot_Ppump_MWh','Tot_InvCost_CHF','Tot_OpCost_CHF','Tot_FOpCost_CHF']]  #need to update the TotVarCost
+        df_CH_gens_CGE = df_CH_gens_CGE.sort_values(by=['Technology'])
+        df_CH_gens_CGE = df_CH_gens_CGE.groupby(['Technology']).agg({'Tot_Pgen_MWh':sum,'Tot_Ppump_MWh':sum,'Tot_InvCost_CHF':sum,'Tot_OpCost_CHF':sum,'Tot_FOpCost_CHF':sum})
+        writer = pd.ExcelWriter(
+            os.path.join(
+                results_folder,
+                'GenerationConsumption_total_CH_LP.xlsx'
+            ),
+            engine='xlsxwriter'
+        )
+        df_CH_gens_CGE.to_excel(writer, sheet_name='CH')
+        writer.close()
+        
+        """
+        output: generation/consumption per technology type in DE,AT,FR,IT (total and monthly)
+        """
+        #DE
+        df_DE = df[(df.Country == 'DE')] #only generators at DE nodes
+        df_DE_gens = df_DE[['idGen','Technology','Tot_Pgen_MWh','Tot_Ppump_MWh'] + ['Pgen_' + x + '_MWh' for x in monthNames] + ['Ppump_' + x + '_MWh' for x in monthNames]]
+        writer = pd.ExcelWriter(
+            os.path.join(
+                results_folder,
+                'GenerationConsumption_monthly_DE_LP.xlsx'
+            ),
+            engine='xlsxwriter'
+        )
+        df_DE_gens.to_excel(writer, sheet_name='DE')
+        writer.close()
+        #AT
+        df_AT = df[(df.Country == 'AT')] #only generators at AT nodes
+        df_AT_gens = df_AT[['idGen','Technology','Tot_Pgen_MWh','Tot_Ppump_MWh'] + ['Pgen_' + x + '_MWh' for x in monthNames] + ['Ppump_' + x + '_MWh' for x in monthNames]]
+        writer = pd.ExcelWriter(
+            os.path.join(
+                results_folder,
+                'GenerationConsumption_monthly_AT_LP.xlsx'
+            ),
+            engine='xlsxwriter'
+        )
+        df_AT_gens.to_excel(writer, sheet_name='AT')
+        writer.close()
+        #FR
+        df_FR = df[(df.Country == 'FR')] #only generators at FR nodes
+        df_FR_gens = df_FR[['idGen','Technology','Tot_Pgen_MWh','Tot_Ppump_MWh'] + ['Pgen_' + x + '_MWh' for x in monthNames] + ['Ppump_' + x + '_MWh' for x in monthNames]]
+        writer = pd.ExcelWriter(
+            os.path.join(
+                results_folder,
+                'GenerationConsumption_monthly_FR_LP.xlsx'
+            ),
+            engine='xlsxwriter'
+        )
+        df_FR_gens.to_excel(writer, sheet_name='FR')
+        writer.close()
+        #IT
+        df_IT = df[(df.Country == 'IT')] #only generators at IT nodes
+        df_IT_gens = df_IT[['idGen','Technology','Tot_Pgen_MWh','Tot_Ppump_MWh'] + ['Pgen_' + x + '_MWh' for x in monthNames] + ['Ppump_' + x + '_MWh' for x in monthNames]]
+        writer = pd.ExcelWriter(
+            os.path.join(
+                results_folder,
+                'GenerationConsumption_monthly_IT_LP.xlsx'
+            ),
+            engine='xlsxwriter'
+        )
+        df_IT_gens.to_excel(writer, sheet_name='IT')
+        writer.close()
+        
+        """
+        output: generators and costs in CH for eMark
+        """
+        df_EM = df_CH[['idGen','generatorPmax_MW','generatorPmin_MW','TotVarCost']] #need to update the totVarCost
+        df_EM = df_EM.rename(columns={'generatorPmax_MW':'Pmax'})
+        df_EM = df_EM.rename(columns={'generatorPmin_MW':'Pmin'})
+        writer = pd.ExcelWriter(
+            os.path.join(
+                results_folder,
+                'Generators_EM.xlsx'
+            ),
+            engine='xlsxwriter'
+        )
+        df_EM.to_excel(writer, sheet_name='CH')
+        writer.close()
+
+        df_EM1 = df_CH[['idGen','generatorPmax_MW','generatorPmin_MW','TotVarCost','Technology']] #need to update the totVarCost
+        df_EM1 = df_EM1.rename(columns={'generatorPmax_MW':'Pmax'})
+        df_EM1 = df_EM1.rename(columns={'generatorPmin_MW':'Pmin'})
+        df_EM1 = df_EM1.groupby('Technology').sum()
+        df_EM1.to_csv(
+            os.path.join(
+                results_folder,
+                "Generators_EM_agg.csv"
+            )
+        )
             
-            """
-            output: exports&imports CH to neighbours / neighbours to neighbours (total)
-            """
-            all_lines_tot_ActivePowerFlow = {}
-            for i in DCPF.model.Lines:
-                try:
-                    all_lines_tot_ActivePowerFlow[i] = list(res_change.expand_array(DCPF.get_branch_flows(i))*baseMVA)
-                except ValueError:
-                    print(f"Error expanding branch flows for line {i}. This line may not be active or may not have valid flow data.")
-    
-            #lines in database always defined as from CH to surrounding countries
-            cross_border_lines_CH_AT = []
-            cross_border_lines_CH_DE = []
-            cross_border_lines_CH_FR = []
-            cross_border_lines_CH_IT = []
-    
-            #from neighbouring country to neighbouring country
-            cross_border_lines_DE_FR = []
-            cross_border_lines_DE_AT = []
-            cross_border_lines_FR_IT = []
-            cross_border_lines_IT_AT = []
-    
-            for Id, row in enumerate(self.lines):
-                if row['tapRatio'] == 1: #this is a line (transformers have tapRatios != 1)
-                    if row['Ind_CrossBord'] == 0:
-                        if row['FromCountry'] == 'AT' and row['ToCountry'] == 'AT':
-                            cross_border_lines_CH_AT.append(Id)
-                        if row['FromCountry'] == 'DE' and row['ToCountry'] == 'DE':
-                            cross_border_lines_CH_DE.append(Id)
-                        if row['FromCountry'] == 'FR' and row['ToCountry'] == 'FR':
-                            cross_border_lines_CH_FR.append(Id)
-                        if row['FromCountry'] == 'IT' and row['ToCountry'] == 'IT':
-                            cross_border_lines_CH_IT.append(Id)
-                    if row['Ind_CrossBord'] == 1:
-                        if row['FromCountry'] == 'DE' and row['ToCountry'] == 'FR':
-                            cross_border_lines_DE_FR.append(Id)
-                        if row['FromCountry'] == 'DE' and row['ToCountry'] == 'AT':
-                            cross_border_lines_DE_AT.append(Id)
-                        if row['FromCountry'] == 'FR' and row['ToCountry'] == 'IT':
-                            cross_border_lines_FR_IT.append(Id)
-                        if row['FromCountry'] == 'IT' and row['ToCountry'] == 'AT':
-                            cross_border_lines_IT_AT.append(Id)
-            
-            cross_border_lines_CH = sorted(cross_border_lines_CH_AT+cross_border_lines_CH_DE+cross_border_lines_CH_FR+cross_border_lines_CH_IT)
-    
-            #CH
-            Tot_Export_MWh_per_line_CH = [sum(v for v in all_lines_tot_ActivePowerFlow[i] if v > 0) for i in cross_border_lines_CH] #total exports from CH to Neighbours
-            Tot_Import_MWh_per_line_CH = [sum(v for v in all_lines_tot_ActivePowerFlow[i] if v < 0) for i in cross_border_lines_CH] #total imports from Neighbours to CH
-            #CH-AT
-            Tot_Export_MWh_per_line_fromAT_toCH = [sum(v for v in all_lines_tot_ActivePowerFlow[i] if v < 0) for i in cross_border_lines_CH_AT]
-            Tot_Import_MWh_per_line_toAT_fromCH = [sum(v for v in all_lines_tot_ActivePowerFlow[i] if v > 0) for i in cross_border_lines_CH_AT]
-            df_CH_AT = pd.DataFrame(np.column_stack([int(sum(Tot_Export_MWh_per_line_fromAT_toCH)),abs(int(sum(Tot_Import_MWh_per_line_toAT_fromCH)))]),
-                                        columns = ['Tot_Export_fAT_tCH_MWh','Tot_Import_tAT_fCH_MWh'])
-            #CH-DE
-            Tot_Export_MWh_per_line_fromDE_toCH = [sum(v for v in all_lines_tot_ActivePowerFlow[i] if v < 0) for i in cross_border_lines_CH_DE]
-            Tot_Import_MWh_per_line_toDE_fromCH = [sum(v for v in all_lines_tot_ActivePowerFlow[i] if v > 0) for i in cross_border_lines_CH_DE]
-            df_CH_DE = pd.DataFrame(np.column_stack([int(sum(Tot_Export_MWh_per_line_fromDE_toCH)),abs(int(sum(Tot_Import_MWh_per_line_toDE_fromCH)))]),
-                                        columns = ['Tot_Export_fDE_tCH_MWh','Tot_Import_tDE_fCH_MWh'])
-            #CH-FR
-            Tot_Export_MWh_per_line_fromFR_toCH = [sum(v for v in all_lines_tot_ActivePowerFlow[i] if v < 0) for i in cross_border_lines_CH_FR]
-            Tot_Import_MWh_per_line_toFR_fromCH = [sum(v for v in all_lines_tot_ActivePowerFlow[i] if v > 0) for i in cross_border_lines_CH_FR]
-            df_CH_FR = pd.DataFrame(np.column_stack([int(sum(Tot_Export_MWh_per_line_fromFR_toCH)),abs(int(sum(Tot_Import_MWh_per_line_toFR_fromCH)))]),
-                                               columns = ['Tot_Export_fFR_tCH_MWh','Tot_Import_tFR_fCH_MWh'])
-            #CH-IT
-            Tot_Export_MWh_per_line_fromIT_toCH = [sum(v for v in all_lines_tot_ActivePowerFlow[i] if v < 0) for i in cross_border_lines_CH_IT]
-            Tot_Import_MWh_per_line_toIT_fromCH = [sum(v for v in all_lines_tot_ActivePowerFlow[i] if v > 0) for i in cross_border_lines_CH_IT]
-            df_CH_IT = pd.DataFrame(np.column_stack([int(sum(Tot_Export_MWh_per_line_fromIT_toCH)),abs(int(sum(Tot_Import_MWh_per_line_toIT_fromCH)))]),
-                                               columns = ['Tot_Export_fIT_tCH_MWh','Tot_Import_tIT_fCH_MWh'])
-            #DE-FR
-            Tot_Export_MWh_per_line_fromDE_toFR = [sum(v for v in all_lines_tot_ActivePowerFlow[i] if v > 0) for i in cross_border_lines_DE_FR]
-            Tot_Import_MWh_per_line_toDE_fromFR = [sum(v for v in all_lines_tot_ActivePowerFlow[i] if v < 0) for i in cross_border_lines_DE_FR]
-            df_DE_FR = pd.DataFrame(np.column_stack([int(sum(Tot_Export_MWh_per_line_fromDE_toFR)),abs(int(sum(Tot_Import_MWh_per_line_toDE_fromFR)))]),
-                                               columns = ['Tot_Export_fDE_tFR_MWh','Tot_Import_tDE_fFR_MWh'])
-            #DE-AT
-            Tot_Export_MWh_per_line_fromDE_toAT = [sum(v for v in all_lines_tot_ActivePowerFlow[i] if v > 0) for i in cross_border_lines_DE_AT]
-            Tot_Import_MWh_per_line_toDE_fromAT = [sum(v for v in all_lines_tot_ActivePowerFlow[i] if v < 0) for i in cross_border_lines_DE_AT]
-            df_DE_AT = pd.DataFrame(np.column_stack([int(sum(Tot_Export_MWh_per_line_fromDE_toAT)),abs(int(sum(Tot_Import_MWh_per_line_toDE_fromAT)))]),
-                                               columns = ['Tot_Export_fDE_tAT_MWh','Tot_Import_tDE_fAT_MWh'])
-            #FR-IT
-            Tot_Export_MWh_per_line_fromFR_toIT = [sum(v for v in all_lines_tot_ActivePowerFlow[i] if v > 0) for i in cross_border_lines_FR_IT]
-            Tot_Import_MWh_per_line_toFR_fromIT = [sum(v for v in all_lines_tot_ActivePowerFlow[i] if v < 0) for i in cross_border_lines_FR_IT]
-            df_FR_IT = pd.DataFrame(np.column_stack([int(sum(Tot_Export_MWh_per_line_fromFR_toIT)),abs(int(sum(Tot_Import_MWh_per_line_toFR_fromIT)))]),
-                                               columns = ['Tot_Export_fFR_tIT_MWh','Tot_Import_tFR_fIT_MWh'])
-            #IT-AT
-            Tot_Export_MWh_per_line_fromIT_toAT = [sum(v for v in all_lines_tot_ActivePowerFlow[i] if v > 0) for i in cross_border_lines_IT_AT]
-            Tot_Import_MWh_per_line_toIT_fromAT = [sum(v for v in all_lines_tot_ActivePowerFlow[i] if v < 0) for i in cross_border_lines_IT_AT]
-            df_IT_AT = pd.DataFrame(np.column_stack([int(sum(Tot_Export_MWh_per_line_fromIT_toAT)),abs(int(sum(Tot_Import_MWh_per_line_toIT_fromAT)))]),
-                                               columns = ['Tot_Export_fIT_tAT_MWh','Tot_Import_tIT_fAT_MWh'])
-            
-            res.saveExportsImports_Excel(np.column_stack([int(sum(Tot_Export_MWh_per_line_CH)),abs(int(sum(Tot_Import_MWh_per_line_CH)))]), 'ExportImport_total_CH_LP.xlsx', ['Tot_Export_CH_MWh','Tot_Import_CH_MWh'], 'CH_TOTAL')
-            res.saveExportsImportsMultiple_Excel([df_CH_AT,df_CH_DE,df_CH_FR,df_CH_IT,df_DE_FR,df_DE_AT,df_FR_IT,df_IT_AT], ['CH_AT','CH_DE','CH_FR','CH_IT','DE_FR','DE_AT','FR_IT','IT_AT'],'ExportImport_total_ALL.xlsx')
+        
+        """
+        output: LCOE information - new investments only
+        -- for P2G2P we add only costs related to electrolyzer and reconversion (i.e. treated as a battery)
+        """   
+        df_CH_gens_DGEP = df_CH[['Technology','Tot_FOpCost_CHF','Tot_InvCost_CHF','Tot_Pgen_MWh','NewInvestment']]
+        df_CH_gens_DGEP = df_CH_gens_DGEP[(df_CH_gens_DGEP.NewInvestment >= 1)] #only newly built generators or newly built P2G2P
+        df_CH_gens_DGEP = df_CH_gens_DGEP.sort_values(by=['Technology'])
+        df_CH_gens_DGEP = df_CH_gens_DGEP.groupby(['Technology']).agg({'Tot_FOpCost_CHF':sum,'Tot_InvCost_CHF':sum,'Tot_Pgen_MWh':sum})
+        writer = pd.ExcelWriter(
+            os.path.join(
+                results_folder,
+                'Investments_total_CH_LP.xlsx'
+            ),
+            engine='xlsxwriter'
+        )
+        df_CH_gens_DGEP.to_excel(writer, sheet_name='CH')
+        writer.close()
+        
+        """
+        output: RES curtailment of nodal distIv injections (hourly)
+        """
+        #sign is negative
+        if any(len(x) != 0 for x in nodemand_buses):
+            print('Possible curtailments in file REScurtailmentDistIv_hourly_ALL_LP.csv')
+            d_distIv_curtailment_per_bus = {}
+            for i in range(len(self.buses)):
+                d_distIv_curtailment_per_bus[i] = list(res_change.expand_array(DCPF.get_distIv_curtailment(i)*baseMVA))  
+            res.saveLoadGenerationTimeseriesNames_Excel(d_distIv_curtailment_per_bus, 'REScurtailmentDistIv_hourly_ALL_LP.xlsx', 'MW', regions, names)
+            res.saveLoadGenerationTimeseriesNames_CSV(d_distIv_curtailment_per_bus, 'REScurtailmentDistIv_hourly_ALL_LP.csv', regions, names)
+        else:
+            d_distIv_curtailment_per_bus = {}
+            for i in range(len(self.buses)):
+                d_distIv_curtailment_per_bus[i] = [0] * config.timeperiods 
+            print('REScurtailmentDistIv_hourly_ALL_LP.csv contains zeros')
+            res.saveLoadGenerationTimeseriesNames_CSV(d_distIv_curtailment_per_bus, 'REScurtailmentDistIv_hourly_ALL_LP.csv', regions, names)
+ 
+        """
+        output: nodal load shedding for all nodes including neighbours (hourly)
+        """
+        d_load_shedding_per_bus = {}
+        for i in range(len(self.buses)):
+            d_load_shedding_per_bus[i] = list(res_change.expand_array(DCPF.get_load_shedding(i)*baseMVA))   
+        res.saveLoadGenerationTimeseriesNames_Excel(d_load_shedding_per_bus, 'LoadShedding_hourly_ALL_LP.xlsx', 'MW', regions, names)
+
+        if config.export_parquet:
+            res.saveLabelledTable(d_load_shedding_per_bus, 'LoadShedding_hourly_ALL_LP.xlsx', 'MWh', bus_labels)
+
+        res.saveLoadGenerationTimeseriesNames_CSV(d_load_shedding_per_bus, 'LoadShedding_hourly_ALL_LP.csv', regions, names)
+        
+        """
+        output: nodal load shifting for all nodes including neighbours (hourly)
+        """
+        d_load_shift_up_dsm_per_bus = {}
+        d_load_shift_down_dsm_per_bus = {}
+        d_load_shift_up_emob_per_bus = {}
+        d_load_shift_down_emob_per_bus = {}
+        d_load_emob_beforeshift_per_bus = {} # JG: input data: before shifting the EV demand
+        d_load_emob_aftershift_per_bus = {} # JG: result of the optimization: after shifting the EV demand
+        d_load_flex_heatpump_per_bus = {} # output of the optimization: optimally chosen portion of the HP demand (flexible portion of the HP demand)
+        d_load_unflex_heatpump_per_bus = {} # unflexible portion of the HP demand (defined by the 1 - flexibily percentage)
+        d_load_uncontrolled_heatpump_per_bus = {} # uncontrolled demand (input demand - just to compare witht the final controlled demand)
+        d_load_controlled_heatpump_per_bus = {} # sum of the unflexible plus the flexible demand of HP after the optimization
+        d_load_shift_up_heatpump_per_bus = {} # "shift up" of the controlled heatpump demand relative to the uncontrolled heat pump demand 
+        d_load_shift_down_heatpump_per_bus = {} # "shift down" of the controlled heatpump demand relative to the uncontrolled heat pump demand 
+        d_load_shift_up_per_bus_total = {}
+        d_load_shift_down_per_bus_total = {}
+        d_load_emob_PmaxLimit_per_bus = {}
+        d_load_emob_PminLimit_per_bus = {}
+        d_load_hp_EmaxCumulativeLimit_per_bus = {}
+        d_load_hp_EminCumulativeLimit_per_bus = {}
+                    
+        for i in range(len(self.buses)):
+            d_load_shift_up_dsm_per_bus[i] = list(res_change.expand_array(DCPF.get_loadshift_up(i)*baseMVA))
+            d_load_shift_down_dsm_per_bus[i] = list(res_change.expand_array(DCPF.get_loadshift_down(i)*baseMVA))   
+            d_load_shift_up_emob_per_bus[i] = list(res_change.expand_array(DCPF.get_emobloadshift_up(i)*baseMVA))
+            d_load_shift_down_emob_per_bus[i] = list(res_change.expand_array(DCPF.get_emobloadshift_down(i)*baseMVA))
+            d_load_emob_beforeshift_per_bus[i] = list(res_change.expand_array(DCPF.get_emobload_beforeshift(i)*baseMVA))
+            d_load_emob_aftershift_per_bus[i] = list(res_change.expand_array(DCPF.get_emobload_aftershift(i)*baseMVA))
+            d_load_flex_heatpump_per_bus[i] = list(res_change.expand_array(DCPF.get_hpflexload(i)*baseMVA))
+            d_load_uncontrolled_heatpump_per_bus[i] = list(res_change.expand_array(self.adjusted_uncontrolledheatpumpload.get(i, [0.0]*int(self.timeperiods))))  # expanding the uncontrolled heat pump demand - this is for fair comparison when tpRes>1, JG: this is the full HP demand before shifting
+            d_load_unflex_heatpump_per_bus[i] = list(res_change.expand_array(self.adjusted_heatpumpload.get(i, [0.0]*int(self.timeperiods)))) # expanding the unflex heat pump demand
+            d_load_emob_PmaxLimit_per_bus[i] = list(res_change.expand_array(DCPF.get_emobload_PmaxHourlyLimit(i)*baseMVA))
+            d_load_emob_PminLimit_per_bus[i] = list(res_change.expand_array(DCPF.get_emobload_PminHourlyLimit(i)*baseMVA))
+            d_load_hp_EmaxCumulativeLimit_per_bus[i] = list(res_change.expand_array(DCPF.get_hpload_EmaxHourlyCumulativeLimit(i)*baseMVA))
+            d_load_hp_EminCumulativeLimit_per_bus[i] = list(res_change.expand_array(DCPF.get_hpload_EminHourlyCumulativeLimit(i)*baseMVA))
      
-            """
-            output: cross-border flows CH (hourly)
-            """
-            d_branchflows_CrossCH_LP = {}
-            for i in DCPF.model.Lines:
-                if i in cross_border_lines_CH:
-                    try:
-                        d_branchflows_CrossCH_LP[i] = list(res_change.expand_array(DCPF.get_branch_flows(i)*baseMVA))  
-                    except ValueError:
-                        print("temp solution 1.")
-            res.saveLoadGenerationTimeseries_Excel(d_branchflows_CrossCH_LP, 'CrossBorderBranchFlows_hourly_CH_LP.xlsx', 'MW')
-            
-            d_branchflows_CrossCH_LP_df = pd.DataFrame(d_branchflows_CrossCH_LP)
-            d_branchflows_CrossCH_LP_df_export = d_branchflows_CrossCH_LP_df[d_branchflows_CrossCH_LP_df>0].sum(1)
-            # need exports to be negative for post processing
-            d_branchflows_CrossCH_LP_df_export_2 = d_branchflows_CrossCH_LP_df_export*-1
-            d_branchflows_CrossCH_LP_df_export_2.to_csv(
-                os.path.join(
-                    results_folder,
-                    "CH_exports.csv"
-                ),
-                header=True
-            )
-            d_branchflows_CrossCH_LP_df_import = d_branchflows_CrossCH_LP_df[d_branchflows_CrossCH_LP_df < 0].sum(1)
-            # need imports to be positive for post processing
-            d_branchflows_CrossCH_LP_df_import_2 = d_branchflows_CrossCH_LP_df_import*-1
-            d_branchflows_CrossCH_LP_df_import_2.to_csv(
-                os.path.join(
-                    results_folder,
-                    "CH_imports.csv"
-                ),
-                header=True
-            )
-            print(len(self.lines))
-            print(len(self.line_id))
-            """
-            output: active power per branch ALL (hourly)
-            """
-            line_names = [{k:self.lines[k]['LineName'] for k in self.line_id}]
-            line_rating = [{k:self.lines[k]['rateA'] for k in self.line_id}]
-            d_branchflows = {}
-            for i in DCPF.model.Lines:
+        for k, list_timeseries in d_load_flex_heatpump_per_bus.items(): # calculating the controlled total heat pump power demand (unflexible + flexible portions)
+            d_load_controlled_heatpump_per_bus[k] = [x + y for x,y in zip(list_timeseries, d_load_unflex_heatpump_per_bus[k])]
+        
+        for k, list_timeseries in d_load_uncontrolled_heatpump_per_bus.items():
+            d_load_shift_up_heatpump_per_bus[k] = [abs(x - y) if (x-y < 0) else 0 for x,y in zip(list_timeseries, d_load_controlled_heatpump_per_bus[k]) ] # calculates the "shift up" of the final total controlled HP demand, with respect to the uncontrolled HP demand
+        for k, list_timeseries in d_load_uncontrolled_heatpump_per_bus.items():
+            d_load_shift_down_heatpump_per_bus[k] = [abs(x - y) if (x-y >= 0) else 0 for x,y in zip(list_timeseries, d_load_controlled_heatpump_per_bus[k]) ] # calculates the "shift down" of the final total controlled HP demand, with respect to the uncontrolled HP demand
+
+        for k, list_timeseries in d_load_shift_up_dsm_per_bus.items():
+            d_load_shift_up_per_bus_total[k] = [x + y + z for x,y,z in zip(list_timeseries,d_load_shift_up_emob_per_bus[k], d_load_shift_up_heatpump_per_bus[k])] # added the HP "shift" in the mix
+        for k, list_timeseries in d_load_shift_down_dsm_per_bus.items():
+            d_load_shift_down_per_bus_total[k] = [x + y + z for x,y, z in zip(list_timeseries,d_load_shift_down_emob_per_bus[k], d_load_shift_down_heatpump_per_bus[k])] # added the HP "shift" in the mix
+        
+        heatpump_controlled_demand_CH_hourly = {bus:[demand for demand in demands] for bus,demands in d_load_controlled_heatpump_per_bus.items() if bus in buses_CH} # Generating the "only CH" output 
+        res.saveLoadGenerationTimeseries_Excel(heatpump_controlled_demand_CH_hourly, 'heatpumpDemand_hourly_CH.xlsx', 'CH')
+        
+        # JG: add more HP results outputs
+        heatpump_demand_aftershift_All_hourly = {bus:[demand for demand in demands] for bus,demands in d_load_controlled_heatpump_per_bus.items()} # JG: All HP demand (flexible + inflexible portions) after shifting, for all nodes
+        res.saveLoadGenerationTimeseriesNames_CSV(heatpump_demand_aftershift_All_hourly, 'LoadHeatPump_AfterShift_hourly_ALL_LP.csv', regions, names)
+        heatpump_demand_flexible_portion_aftershift_All_hourly = {bus:[demand for demand in demands] for bus,demands in d_load_flex_heatpump_per_bus.items()} # JG: HP demand flexible portions after shifting, for all nodes
+        res.saveLoadGenerationTimeseriesNames_CSV(heatpump_demand_flexible_portion_aftershift_All_hourly, 'LoadHeatPump_AfterShift_FlexiblePortion_hourly_ALL_LP.csv', regions, names)
+
+        res.saveLoadGenerationTimeseriesNames_Excel(d_load_shift_up_dsm_per_bus, 'LoadShiftDSMUp_hourly_ALL_LP.xlsx', 'MW', regions, names)
+
+        if config.export_parquet:
+            res.saveLabelledTable(d_load_shift_up_dsm_per_bus, 'LoadShiftDSMUp_hourly_ALL_LP.xlsx', 'MWh', bus_labels)
+
+        res.saveLoadGenerationTimeseriesNames_Excel(d_load_shift_down_dsm_per_bus, 'LoadShiftDSMDown_hourly_ALL_LP.xlsx', 'MW', regions, names)
+
+        if config.export_parquet:
+            res.saveLabelledTable(d_load_shift_down_dsm_per_bus, 'LoadShiftDSMDown_hourly_ALL_LP.xlsx', 'MWh', bus_labels)
+
+        res.saveLoadGenerationTimeseriesNames_Excel(d_load_shift_up_emob_per_bus, 'LoadShiftEmobUp_hourly_ALL_LP.xlsx', 'MW', regions, names)
+
+        if config.export_parquet:
+            res.saveLabelledTable(d_load_shift_up_emob_per_bus, 'LoadShiftEmobUp_hourly_ALL_LP.xlsx', 'MWh', bus_labels)
+
+        res.saveLoadGenerationTimeseriesNames_Excel(d_load_shift_down_emob_per_bus, 'LoadShiftEmobDown_hourly_ALL_LP.xlsx', 'MW', regions, names)
+
+        if config.export_parquet:
+            res.saveLabelledTable(d_load_shift_down_emob_per_bus, 'LoadShiftEmobDown_hourly_ALL_LP.xlsx', 'MWh', bus_labels)
+
+        #res.saveLoadGenerationTimeseriesNames_Excel(d_load_emob_beforeshift_per_bus, 'LoadEmob_BeforeShift_hourly_ALL_LP.xlsx', 'MW', regions, names) # JG: done above, see emobility_demand_All_hourly
+        #res.saveLoadGenerationTimeseriesNames_CSV(d_load_emob_beforeshift_per_bus, 'LoadEmob_BeforeShift_hourly_ALL_LP.csv', regions, names) # JG: done above, see emobility_demand_All_hourly
+        res.saveLoadGenerationTimeseriesNames_CSV(d_load_emob_aftershift_per_bus, 'LoadEmob_AfterShift_hourly_ALL_LP.csv', regions, names) # JG: EV demand after shifting, for all nodes
+        res.saveLoadGenerationTimeseriesNames_Excel(d_load_flex_heatpump_per_bus, 'FlexLoadHeatPump_hourly_ALL_LP.xlsx', 'MW', regions, names)
+        res.saveLoadGenerationTimeseriesNames_Excel(d_load_controlled_heatpump_per_bus, 'heatpumpDemand_hourly_ALL_LP.xlsx', 'MW', regions, names)
+        res.saveLoadGenerationTimeseriesNames_Excel(d_load_shift_up_heatpump_per_bus, 'LoadShiftHpUp_hourly_ALL_LP.xlsx', 'MW', regions, names)
+
+        if config.export_parquet:
+            res.saveLabelledTable(d_load_shift_up_heatpump_per_bus, 'LoadShiftHpUp_hourly_ALL_LP.xlsx', 'MWh', bus_labels)
+
+        res.saveLoadGenerationTimeseriesNames_Excel(d_load_shift_down_heatpump_per_bus, 'LoadShiftHpDown_hourly_ALL_LP.xlsx', 'MW', regions, names)
+
+        if config.export_parquet:
+            res.saveLabelledTable(d_load_shift_down_heatpump_per_bus, 'LoadShiftHpDown_hourly_ALL_LP.xlsx', 'MWh', bus_labels)
+
+        res.saveLoadGenerationTimeseriesNames_CSV(d_load_emob_PmaxLimit_per_bus, 'LoadEmob_PmaxLimit_hourly_ALL_LP.csv', regions, names)    # JG: EV constraint, upper limit on hourly power demand per node
+        res.saveLoadGenerationTimeseriesNames_CSV(d_load_emob_PminLimit_per_bus, 'LoadEmob_PminLimit_hourly_ALL_LP.csv', regions, names)    # JG: EV constraint, lower limit on hourly power demand per node
+        res.saveLoadGenerationTimeseriesNames_CSV(d_load_hp_EmaxCumulativeLimit_per_bus, 'LoadHeatPump_EmaxCumulativeLimit_hourly_ALL_LP.csv', regions, names)  # JG: HP constraint, upper limit on hourly cumulative energy consumption over each day per node
+        res.saveLoadGenerationTimeseriesNames_CSV(d_load_hp_EminCumulativeLimit_per_bus, 'LoadHeatPump_EminCumulativeLimit_hourly_ALL_LP.csv', regions, names)  # JG: HP constraint, lower limit on hourly cumulative energy consumption over each day per node
+
+        """
+        output: final load for all nodes including neighbors (load - load shedding + upshifting - downshifting)
+        -- if p2g2p units are built their hourly production/consumption is also subtracted/added to the final load sent to Cascades
+        """
+        load_timeseries_allnodes = {bus:res_change.expand_array([demand for demand in demands.values()]) for bus,demands in load_timeseries.items()}
+        d_load_minus_loadshedding_full_LP = {}
+        d_load_plus_upshifting = {}
+        d_final_load_per_node_full_LP = {}
+        for k, list_timeseries in load_timeseries_allnodes.items():
+            d_load_minus_loadshedding_full_LP[k] = [x - y for x,y in zip(list_timeseries,d_load_shedding_per_bus[k])]
+        for k, list_timeseries in d_load_minus_loadshedding_full_LP.items():
+            d_load_plus_upshifting[k] = [x + y for x,y in zip(list_timeseries,d_load_shift_up_per_bus_total[k])]
+        for k, list_timeseries in d_load_plus_upshifting.items():
+            d_final_load_per_node_full_LP[k] = [x - y for x,y in zip(list_timeseries,d_load_shift_down_per_bus_total[k])]
+        res.saveLoadGenerationTimeseriesNames_Excel(d_final_load_per_node_full_LP, 'FinalLoadCascades_hourly_ALL_LP.xlsx', 'MW', regions, names)
+        
+        #p2g2p production/consumption must be nodal in order to subtract them
+
+        """
+        output: dam production - CH and AT, DE, FR, IT (hourly)
+        """
+        dict_dams_CH = {}
+        dict_dams_ATDEFRIT = {}
+        hydro_Dam_notCH = [item for item in hydro_Dam if item in non_swiss_gens]
+        for i in hydro_Dam_CH:
+            dict_dams_CH[i] = list(res_change.expand_array(opt.get_generator_power(i)*baseMVA))
+        for i in hydro_Dam_notCH:
+            dict_dams_ATDEFRIT[i] = list(res_change.expand_array(opt.get_generator_power(i)*baseMVA))
+        res.saveLoadGenerationTimeseries_Excel(dict_dams_CH, 'DamGeneration_hourly_CH_LP.xlsx', 'CH')
+        res.saveLoadGenerationTimeseries_Excel(dict_dams_CH, 'DamGeneration_hourly_Neighbours_LP.xlsx', 'AT_DE_FR_IT')
+
+        """
+        output: pump production/consumption - CH and AT, DE, FR, IT (hourly)
+        """
+        dict_pumps_CH_generation = {}
+        dict_pumps_CH_consumption = {}
+        dict_pumps_ATDEFRIT_generation = {}
+        dict_pumps_ATDEFRIT_consumption = {}
+        hydro_Pumped_notCH = [item for item in hydro_Pumped if item in non_swiss_gens]
+        for i in hydro_Pumped_CH:
+            dict_pumps_CH_generation[i] = list(res_change.expand_array(opt.get_generator_power(i)*baseMVA))
+            dict_pumps_CH_consumption[i] =list(res_change.expand_array(opt.get_generator_power_consumed(i)*baseMVA))
+        for i in hydro_Pumped_notCH:
+            dict_pumps_ATDEFRIT_generation[i] = list(res_change.expand_array(opt.get_generator_power(i)*baseMVA))
+            dict_pumps_ATDEFRIT_consumption[i] = list(res_change.expand_array(opt.get_generator_power_consumed(i)*baseMVA))
+        res.saveLoadGenerationTimeseries_Excel(dict_pumps_CH_generation, 'PumpGeneration_hourly_CH_LP.xlsx', 'CH')
+        res.saveLoadGenerationTimeseries_Excel(dict_pumps_CH_consumption, 'PumpConsumption_hourly_CH_LP.xlsx', 'CH')
+        res.saveLoadGenerationTimeseries_Excel(dict_pumps_ATDEFRIT_generation, 'PumpGeneration_hourly_Neighbours_LP.xlsx', 'AT_DE_FR_IT')
+        res.saveLoadGenerationTimeseries_Excel(dict_pumps_ATDEFRIT_consumption, 'PumpConsumption_hourly_Neighbours_LP.xlsx', 'AT_DE_FR_IT')
+    
+        """
+        output: RES production (pv, wind and biomass) in CH (total)
+        """
+        dfRES = df_CH[['Technology','Tot_Pgen_MWh']]
+        dfRES_1 = dfRES[dfRES.Technology == "WindOn"]
+        dfRES_2 = dfRES[dfRES.Technology == "PV"]
+        dfRES_3 = dfRES[dfRES.Technology == "Biomass"]
+        dfRES_new = pd.concat([dfRES_1, dfRES_2, dfRES_3])
+        TOTALRES = dfRES_new['Tot_Pgen_MWh'].sum()
+        res.saveScalars_Excel(np.column_stack([TOTALRES]), 'RESGeneration_total_CH_LP.xlsx', 'Tot_RES_Production_MWh', 'CH')
+        
+        """
+        output: exports&imports CH to neighbours / neighbours to neighbours (total)
+        """
+        all_lines_tot_ActivePowerFlow = {}
+        for i in DCPF.model.Lines:
+            try:
+                all_lines_tot_ActivePowerFlow[i] = list(res_change.expand_array(DCPF.get_branch_flows(i))*baseMVA)
+            except ValueError:
+                print(f"Error expanding branch flows for line {i}. This line may not be active or may not have valid flow data.")
+
+        #lines in database always defined as from CH to surrounding countries
+        cross_border_lines_CH_AT = []
+        cross_border_lines_CH_DE = []
+        cross_border_lines_CH_FR = []
+        cross_border_lines_CH_IT = []
+
+        #from neighbouring country to neighbouring country
+        cross_border_lines_DE_FR = []
+        cross_border_lines_DE_AT = []
+        cross_border_lines_FR_IT = []
+        cross_border_lines_IT_AT = []
+
+        for Id, row in enumerate(self.lines):
+            if row['tapRatio'] == 1: #this is a line (transformers have tapRatios != 1)
+                if row['Ind_CrossBord'] == 0:
+                    if row['FromCountry'] == 'AT' and row['ToCountry'] == 'AT':
+                        cross_border_lines_CH_AT.append(Id)
+                    if row['FromCountry'] == 'DE' and row['ToCountry'] == 'DE':
+                        cross_border_lines_CH_DE.append(Id)
+                    if row['FromCountry'] == 'FR' and row['ToCountry'] == 'FR':
+                        cross_border_lines_CH_FR.append(Id)
+                    if row['FromCountry'] == 'IT' and row['ToCountry'] == 'IT':
+                        cross_border_lines_CH_IT.append(Id)
+                if row['Ind_CrossBord'] == 1:
+                    if row['FromCountry'] == 'DE' and row['ToCountry'] == 'FR':
+                        cross_border_lines_DE_FR.append(Id)
+                    if row['FromCountry'] == 'DE' and row['ToCountry'] == 'AT':
+                        cross_border_lines_DE_AT.append(Id)
+                    if row['FromCountry'] == 'FR' and row['ToCountry'] == 'IT':
+                        cross_border_lines_FR_IT.append(Id)
+                    if row['FromCountry'] == 'IT' and row['ToCountry'] == 'AT':
+                        cross_border_lines_IT_AT.append(Id)
+        
+        cross_border_lines_CH = sorted(cross_border_lines_CH_AT+cross_border_lines_CH_DE+cross_border_lines_CH_FR+cross_border_lines_CH_IT)
+
+        #CH
+        Tot_Export_MWh_per_line_CH = [sum(v for v in all_lines_tot_ActivePowerFlow[i] if v > 0) for i in cross_border_lines_CH] #total exports from CH to Neighbours
+        Tot_Import_MWh_per_line_CH = [sum(v for v in all_lines_tot_ActivePowerFlow[i] if v < 0) for i in cross_border_lines_CH] #total imports from Neighbours to CH
+        #CH-AT
+        Tot_Export_MWh_per_line_fromAT_toCH = [sum(v for v in all_lines_tot_ActivePowerFlow[i] if v < 0) for i in cross_border_lines_CH_AT]
+        Tot_Import_MWh_per_line_toAT_fromCH = [sum(v for v in all_lines_tot_ActivePowerFlow[i] if v > 0) for i in cross_border_lines_CH_AT]
+        df_CH_AT = pd.DataFrame(np.column_stack([int(sum(Tot_Export_MWh_per_line_fromAT_toCH)),abs(int(sum(Tot_Import_MWh_per_line_toAT_fromCH)))]),
+                                    columns = ['Tot_Export_fAT_tCH_MWh','Tot_Import_tAT_fCH_MWh'])
+        #CH-DE
+        Tot_Export_MWh_per_line_fromDE_toCH = [sum(v for v in all_lines_tot_ActivePowerFlow[i] if v < 0) for i in cross_border_lines_CH_DE]
+        Tot_Import_MWh_per_line_toDE_fromCH = [sum(v for v in all_lines_tot_ActivePowerFlow[i] if v > 0) for i in cross_border_lines_CH_DE]
+        df_CH_DE = pd.DataFrame(np.column_stack([int(sum(Tot_Export_MWh_per_line_fromDE_toCH)),abs(int(sum(Tot_Import_MWh_per_line_toDE_fromCH)))]),
+                                    columns = ['Tot_Export_fDE_tCH_MWh','Tot_Import_tDE_fCH_MWh'])
+        #CH-FR
+        Tot_Export_MWh_per_line_fromFR_toCH = [sum(v for v in all_lines_tot_ActivePowerFlow[i] if v < 0) for i in cross_border_lines_CH_FR]
+        Tot_Import_MWh_per_line_toFR_fromCH = [sum(v for v in all_lines_tot_ActivePowerFlow[i] if v > 0) for i in cross_border_lines_CH_FR]
+        df_CH_FR = pd.DataFrame(np.column_stack([int(sum(Tot_Export_MWh_per_line_fromFR_toCH)),abs(int(sum(Tot_Import_MWh_per_line_toFR_fromCH)))]),
+                                           columns = ['Tot_Export_fFR_tCH_MWh','Tot_Import_tFR_fCH_MWh'])
+        #CH-IT
+        Tot_Export_MWh_per_line_fromIT_toCH = [sum(v for v in all_lines_tot_ActivePowerFlow[i] if v < 0) for i in cross_border_lines_CH_IT]
+        Tot_Import_MWh_per_line_toIT_fromCH = [sum(v for v in all_lines_tot_ActivePowerFlow[i] if v > 0) for i in cross_border_lines_CH_IT]
+        df_CH_IT = pd.DataFrame(np.column_stack([int(sum(Tot_Export_MWh_per_line_fromIT_toCH)),abs(int(sum(Tot_Import_MWh_per_line_toIT_fromCH)))]),
+                                           columns = ['Tot_Export_fIT_tCH_MWh','Tot_Import_tIT_fCH_MWh'])
+        #DE-FR
+        Tot_Export_MWh_per_line_fromDE_toFR = [sum(v for v in all_lines_tot_ActivePowerFlow[i] if v > 0) for i in cross_border_lines_DE_FR]
+        Tot_Import_MWh_per_line_toDE_fromFR = [sum(v for v in all_lines_tot_ActivePowerFlow[i] if v < 0) for i in cross_border_lines_DE_FR]
+        df_DE_FR = pd.DataFrame(np.column_stack([int(sum(Tot_Export_MWh_per_line_fromDE_toFR)),abs(int(sum(Tot_Import_MWh_per_line_toDE_fromFR)))]),
+                                           columns = ['Tot_Export_fDE_tFR_MWh','Tot_Import_tDE_fFR_MWh'])
+        #DE-AT
+        Tot_Export_MWh_per_line_fromDE_toAT = [sum(v for v in all_lines_tot_ActivePowerFlow[i] if v > 0) for i in cross_border_lines_DE_AT]
+        Tot_Import_MWh_per_line_toDE_fromAT = [sum(v for v in all_lines_tot_ActivePowerFlow[i] if v < 0) for i in cross_border_lines_DE_AT]
+        df_DE_AT = pd.DataFrame(np.column_stack([int(sum(Tot_Export_MWh_per_line_fromDE_toAT)),abs(int(sum(Tot_Import_MWh_per_line_toDE_fromAT)))]),
+                                           columns = ['Tot_Export_fDE_tAT_MWh','Tot_Import_tDE_fAT_MWh'])
+        #FR-IT
+        Tot_Export_MWh_per_line_fromFR_toIT = [sum(v for v in all_lines_tot_ActivePowerFlow[i] if v > 0) for i in cross_border_lines_FR_IT]
+        Tot_Import_MWh_per_line_toFR_fromIT = [sum(v for v in all_lines_tot_ActivePowerFlow[i] if v < 0) for i in cross_border_lines_FR_IT]
+        df_FR_IT = pd.DataFrame(np.column_stack([int(sum(Tot_Export_MWh_per_line_fromFR_toIT)),abs(int(sum(Tot_Import_MWh_per_line_toFR_fromIT)))]),
+                                           columns = ['Tot_Export_fFR_tIT_MWh','Tot_Import_tFR_fIT_MWh'])
+        #IT-AT
+        Tot_Export_MWh_per_line_fromIT_toAT = [sum(v for v in all_lines_tot_ActivePowerFlow[i] if v > 0) for i in cross_border_lines_IT_AT]
+        Tot_Import_MWh_per_line_toIT_fromAT = [sum(v for v in all_lines_tot_ActivePowerFlow[i] if v < 0) for i in cross_border_lines_IT_AT]
+        df_IT_AT = pd.DataFrame(np.column_stack([int(sum(Tot_Export_MWh_per_line_fromIT_toAT)),abs(int(sum(Tot_Import_MWh_per_line_toIT_fromAT)))]),
+                                           columns = ['Tot_Export_fIT_tAT_MWh','Tot_Import_tIT_fAT_MWh'])
+        
+        res.saveExportsImports_Excel(np.column_stack([int(sum(Tot_Export_MWh_per_line_CH)),abs(int(sum(Tot_Import_MWh_per_line_CH)))]), 'ExportImport_total_CH_LP.xlsx', ['Tot_Export_CH_MWh','Tot_Import_CH_MWh'], 'CH_TOTAL')
+        res.saveExportsImportsMultiple_Excel([df_CH_AT,df_CH_DE,df_CH_FR,df_CH_IT,df_DE_FR,df_DE_AT,df_FR_IT,df_IT_AT], ['CH_AT','CH_DE','CH_FR','CH_IT','DE_FR','DE_AT','FR_IT','IT_AT'],'ExportImport_total_ALL.xlsx')
+ 
+        """
+        output: cross-border flows CH (hourly)
+        """
+        d_branchflows_CrossCH_LP = {}
+        for i in DCPF.model.Lines:
+            if i in cross_border_lines_CH:
                 try:
-                    d_branchflows[i] = list(res_change.expand_array(DCPF.get_branch_flows(i)*baseMVA))   
+                    d_branchflows_CrossCH_LP[i] = list(res_change.expand_array(DCPF.get_branch_flows(i)*baseMVA))  
                 except ValueError:
-                    print(f"Temp solution 2.")
-            res.saveLoadGenerationTimeseriesNames_Excel(d_branchflows, 'BranchFlows_hourly_ALL_LP.xlsx', 'MW', line_rating, line_names)
+                    print("temp solution 1.")
+        res.saveLoadGenerationTimeseries_Excel(d_branchflows_CrossCH_LP, 'CrossBorderBranchFlows_hourly_CH_LP.xlsx', 'MW')
+        
+        d_branchflows_CrossCH_LP_df = pd.DataFrame(d_branchflows_CrossCH_LP)
+        d_branchflows_CrossCH_LP_df_export = d_branchflows_CrossCH_LP_df[d_branchflows_CrossCH_LP_df>0].sum(1)
+        # need exports to be negative for post processing
+        d_branchflows_CrossCH_LP_df_export_2 = d_branchflows_CrossCH_LP_df_export*-1
+        d_branchflows_CrossCH_LP_df_export_2.to_csv(
+            os.path.join(
+                results_folder,
+                "CH_exports.csv"
+            ),
+            header=True
+        )
+        d_branchflows_CrossCH_LP_df_import = d_branchflows_CrossCH_LP_df[d_branchflows_CrossCH_LP_df < 0].sum(1)
+        # need imports to be positive for post processing
+        d_branchflows_CrossCH_LP_df_import_2 = d_branchflows_CrossCH_LP_df_import*-1
+        d_branchflows_CrossCH_LP_df_import_2.to_csv(
+            os.path.join(
+                results_folder,
+                "CH_imports.csv"
+            ),
+            header=True
+        )
+        print(len(self.lines))
+        print(len(self.line_id))
+        """
+        output: active power per branch ALL (hourly)
+        """
+        line_names = [{k:self.lines[k]['LineName'] for k in self.line_id}]
+        line_rating = [{k:self.lines[k]['rateA'] for k in self.line_id}]
+        d_branchflows = {}
+        for i in DCPF.model.Lines:
+            try:
+                d_branchflows[i] = list(res_change.expand_array(DCPF.get_branch_flows(i)*baseMVA))   
+            except ValueError:
+                print(f"Temp solution 2.")
+        res.saveLoadGenerationTimeseriesNames_Excel(d_branchflows, 'BranchFlows_hourly_ALL_LP.xlsx', 'MW', line_rating, line_names)
 
-            """
-            output: reserve contribution per generator (hourly)
-            """
-            dict_dams_FRRUp = {}
-            dict_dams_FRRDown = {}
-            dict_dams_RRUp = {}
-            dict_dams_RRDown = {}
-            dict_pumps_FRRUp = {}
-            dict_pumps_FRRDown = {}
-            dict_pumps_RRUp = {}
-            dict_pumps_RRDown = {}
-            dict_pumps_daily_FRRUp = {}
-            dict_pumps_daily_FRRDown = {}
-            dict_pumps_daily_RRUp = {}
-            dict_pumps_daily_RRDown = {}
-            dict_nuc_FRRUp = {}
-            dict_nuc_FRRDown = {}
-            dict_nuc_RRUp = {}
-            dict_nuc_RRDown = {}
-            dict_nuc_FRRUp_cand = {}
-            dict_nuc_FRRDown_cand = {}
-            dict_nuc_RRUp_cand = {}
-            dict_nuc_RRDown_cand = {}
-            dict_conv_FRRUp = {}
-            dict_conv_FRRDown = {}
-            dict_conv_RRUp = {}
-            dict_conv_RRDown = {}
+        # from/to country are the model's own fields. The spreadsheet has no row for
+        # them, so a reader has to split the branch name on '--' and then on '_' to
+        # recover what CentIv knew outright. Labels align to the data BY KEY, which
+        # matters most here: the loop above drops any line whose flow raised.
+        if config.export_parquet:
+            line_from_country = [{k:self.lines[k]['FromCountry'] for k in self.line_id}]
+            line_to_country = [{k:self.lines[k]['ToCountry'] for k in self.line_id}]
+            res.saveLabelledTable(d_branchflows, 'BranchFlows_hourly_ALL_LP.xlsx', 'MWh',
+                                 {'from_country': line_from_country, 'to_country': line_to_country,
+                                  'rating': line_rating, 'name': line_names})
 
-            for i in hydro_Dam_CH:
-                dict_dams_FRRUp[i] = list(res_change.expand_array(hydro.frr_up_hydro_dam(i)*baseMVA))
-                dict_dams_FRRDown[i] = list(res_change.expand_array(hydro.frr_down_hydro_dam(i)*baseMVA))
-                dict_dams_RRUp[i] = list(res_change.expand_array(hydro.rr_up_hydro_dam(i)*baseMVA))
-                dict_dams_RRDown[i] = list(res_change.expand_array(hydro.rr_down_hydro_dam(i)*baseMVA))
-            for i in hydro_Pumped_CH_notdaily:
-                dict_pumps_FRRUp[i] = list(res_change.expand_array(hydro.frr_up_hydro_pumped(i)*baseMVA))
-                dict_pumps_FRRDown[i] = list(res_change.expand_array(hydro.frr_down_hydro_pumped(i)*baseMVA))
-                dict_pumps_RRUp[i] = list(res_change.expand_array(hydro.rr_up_hydro_pumped(i)*baseMVA))
-                dict_pumps_RRDown[i] = list(res_change.expand_array(hydro.rr_down_hydro_pumped(i)*baseMVA))
-            for i in hydro_Pumped_CH_daily:
-                dict_pumps_daily_FRRUp[i] = list(res_change.expand_array(hydro.frr_up_hydro_pumped_daily(i)*baseMVA))
-                dict_pumps_daily_FRRDown[i] = list(res_change.expand_array(hydro.frr_down_hydro_pumped_daily(i)*baseMVA))
-                dict_pumps_daily_RRUp[i] = list(res_change.expand_array(hydro.rr_up_hydro_pumped_daily(i)*baseMVA))
-                dict_pumps_daily_RRDown[i] = list(res_change.expand_array(hydro.rr_down_hydro_pumped_daily(i)*baseMVA))   
-            for i in nuclear_CH_exist:
-                dict_nuc_FRRUp[i] = list(res_change.expand_array(cg.frr_up_conv(i)*baseMVA))
-                dict_nuc_FRRDown[i] = list(res_change.expand_array(cg.frr_down_conv(i)*baseMVA))
-                dict_nuc_RRUp[i] = list(res_change.expand_array(cg.rr_up_conv(i)*baseMVA))
-                dict_nuc_RRDown[i] = list(res_change.expand_array(cg.rr_down_conv(i)*baseMVA))
-            for i in nuclear_CH_candidate:
-                dict_nuc_FRRUp_cand[i] = list(res_change.expand_array(CH_nuclear_invest.frr_up_conv_CHNuclear(i)*baseMVA))
-                dict_nuc_FRRDown_cand[i] = list(res_change.expand_array(CH_nuclear_invest.frr_down_conv_CHNuclear(i)*baseMVA))
-                dict_nuc_RRUp_cand[i] = list(res_change.expand_array(CH_nuclear_invest.rr_up_conv_CHNuclear(i)*baseMVA))
-                dict_nuc_RRDown_cand[i] = list(res_change.expand_array(CH_nuclear_invest.rr_down_conv_CHNuclear(i)*baseMVA))
-            for i in conv_CH_and_biomassCH_and_geothermalCH:
-                dict_conv_FRRUp[i] = list(res_change.expand_array(cg_CH_noUC.frr_up_conv_CHLinear(i)*baseMVA))
-                dict_conv_FRRDown[i] = list(res_change.expand_array(cg_CH_noUC.frr_down_conv_CHLinear(i)*baseMVA))
-                dict_conv_RRUp[i] = list(res_change.expand_array(cg_CH_noUC.rr_up_conv_CHLinear(i)*baseMVA)) 
-                dict_conv_RRDown[i] = list(res_change.expand_array(cg_CH_noUC.rr_down_conv_CHLinear(i)*baseMVA)) 
-            
-            df_dams_FRRUp = pd.DataFrame.from_dict(dict_dams_FRRUp)
-            df_dams_FRRDown = pd.DataFrame.from_dict(dict_dams_FRRDown)
-            df_dams_RRUp = pd.DataFrame.from_dict(dict_dams_RRUp)
-            df_dams_RRDown = pd.DataFrame.from_dict(dict_dams_RRDown)
-            df_pumps_FRRUp = pd.DataFrame.from_dict(dict_pumps_FRRUp)
-            df_pumps_FRRDown = pd.DataFrame.from_dict(dict_pumps_FRRDown)
-            df_pumps_RRUp = pd.DataFrame.from_dict(dict_pumps_RRUp)
-            df_pumps_RRDown = pd.DataFrame.from_dict(dict_pumps_RRDown)
-            df_pumps_daily_FRRUp = pd.DataFrame.from_dict(dict_pumps_daily_FRRUp)
-            df_pumps_daily_FRRDown = pd.DataFrame.from_dict(dict_pumps_daily_FRRDown)
-            df_pumps_daily_RRUp = pd.DataFrame.from_dict(dict_pumps_daily_RRUp)
-            df_pumps_daily_RRDown = pd.DataFrame.from_dict(dict_pumps_daily_RRDown)
-            df_nuc_FRRUp = pd.DataFrame.from_dict(dict_nuc_FRRUp)
-            df_nuc_FRRDown = pd.DataFrame.from_dict(dict_nuc_FRRDown)
-            df_nuc_RRUp = pd.DataFrame.from_dict(dict_nuc_RRUp)
-            df_nuc_RRDown = pd.DataFrame.from_dict(dict_nuc_RRDown)
-            df_nuc_FRRUp_cand = pd.DataFrame.from_dict(dict_nuc_FRRUp_cand)
-            df_nuc_FRRDown_cand = pd.DataFrame.from_dict(dict_nuc_FRRDown_cand)
-            df_nuc_RRUp_cand = pd.DataFrame.from_dict(dict_nuc_RRUp_cand)
-            df_nuc_RRDown_cand = pd.DataFrame.from_dict(dict_nuc_RRDown_cand)
-            df_conv_FRRUp = pd.DataFrame.from_dict(dict_conv_FRRUp)
-            df_conv_FRRDown = pd.DataFrame.from_dict(dict_conv_FRRDown)
-            df_conv_RRUp = pd.DataFrame.from_dict(dict_conv_RRUp)
-            df_conv_RRDown = pd.DataFrame.from_dict(dict_conv_RRDown)
-            
-            res.saveExportsImportsMultiple_Excel([df_dams_FRRUp,df_dams_FRRDown,df_pumps_FRRUp,df_pumps_FRRDown,df_pumps_daily_FRRUp,df_pumps_daily_FRRDown,df_nuc_FRRUp,df_nuc_FRRDown,df_nuc_FRRUp_cand,df_nuc_FRRDown_cand,df_conv_FRRUp,df_conv_FRRDown],['FRRup_Dam','FRRdown_Dam','FRRup_Pump','FRRdown_Pump','FRRup_DailyPump','FRRdown_DailyPump','FRRup_Nuc','FRRdown_Nuc','FRRup_NucNEW','FRRdown_NucNEW','FRRup_Conv','FRRdown_Conv'],'ReserveContributionFRR_hourly_CH_LP.xlsx')
-            res.saveExportsImportsMultiple_Excel([df_dams_RRUp,df_dams_RRDown,df_pumps_RRUp,df_pumps_RRDown,df_pumps_daily_RRUp,df_pumps_daily_RRDown,df_nuc_RRUp,df_nuc_RRDown,df_nuc_RRUp_cand,df_nuc_RRDown_cand,df_conv_RRUp,df_conv_RRDown],['RRup_Dam','RRdown_Dam','RRup_Pump','RRdown_Pump','RRup_DailyPump','RRdown_DailyPump','RRup_Nuc','RRdown_Nuc','RRup_NucNEW','RRdown_NucNEW','RRup_Conv','RRdown_Conv'],'ReserveContributionRR_hourly_CH_LP.xlsx')
-            
-            """
-            output: all P2G2P time series
-            """
-            d_CH4_per_P2G2Punit = {}
-            d_H2_per_P2G2Punit = {}
-            d_CO2captured_per_P2G2Punit = {}
-            d_Electrolyzer_consumption_per_P2G2Punit = {}
-            d_CH4DAC_consumption_per_P2G2Punit = {}
-            d_reconv_generation_per_P2G2Punit = {}
-            if candidates_P2X:
-                for Id, row in enumerate(self.generators):
-                    if row['Technology'] == 'P2G2P':
-                        d_CH4_per_P2G2Punit[Id] = list(res_change.expand_array(P2X1.get_CH4ForMarket_inv(Id)*baseMVA)) #MWh_th
-                        d_H2_per_P2G2Punit[Id] = list(res_change.expand_array(P2X1.get_H2ForMarket_inv(Id)*baseMVA)) #tonne_H2
-                        d_CO2captured_per_P2G2Punit[Id] = list(res_change.expand_array(P2X1.get_CO2captured_CH4DAC_inv(Id)*baseMVA)) #tonne_CO2
-                        d_Electrolyzer_consumption_per_P2G2Punit[Id] = list(res_change.expand_array(P2X1.get_consumption_EL_inv(Id)*baseMVA)) #tonne_CO2
-                        d_CH4DAC_consumption_per_P2G2Punit[Id] = list(res_change.expand_array(P2X1.get_CH4DAC_consumption_inv(Id)*baseMVA)) #MWh
-                        d_reconv_generation_per_P2G2Punit[Id] = list(res_change.expand_array(P2X1.get_generation_reconv_inv(Id)*baseMVA)) #MWh
-                    else:
-                        d_CH4_per_P2G2Punit[Id] = [0] * config.timeperiods
-                        d_H2_per_P2G2Punit[Id] = [0] * config.timeperiods
-                        d_CO2captured_per_P2G2Punit[Id] = [0] * config.timeperiods   
-                        d_Electrolyzer_consumption_per_P2G2Punit[Id] = [0] * config.timeperiods    
-                        d_CH4DAC_consumption_per_P2G2Punit[Id] = [0] * config.timeperiods
-                        d_reconv_generation_per_P2G2Punit[Id] = [0] * config.timeperiods
-                res.saveLoadGenerationTimeseriesNamesPlus_Excel(d_CH4_per_P2G2Punit, 'P2G2P_CH4Market_hourly_CH_LP.xlsx', 'MWh_th', country_info, technology_info, name_info)
-                res.saveLoadGenerationTimeseriesNamesPlus_Excel(d_H2_per_P2G2Punit, 'P2G2P_H2Market_hourly_CH_LP.xlsx', 'tonne_H2', country_info, technology_info, name_info)
-                res.saveLoadGenerationTimeseriesNamesPlus_Excel(d_CO2captured_per_P2G2Punit, 'P2G2P_CO2captured_hourly_CH_LP.xlsx', 'tonne_CO2', country_info, technology_info, name_info)
-                res.saveLoadGenerationTimeseriesNamesPlus_Excel(d_Electrolyzer_consumption_per_P2G2Punit, 'P2G2P_ELconsumption_hourly_CH_LP.xlsx', 'MWh', country_info, technology_info, name_info)
-                res.saveLoadGenerationTimeseriesNamesPlus_Excel(d_CH4DAC_consumption_per_P2G2Punit, 'P2G2P_CH4DACconsumption_hourly_CH_LP.xlsx', 'MWh', country_info, technology_info, name_info)
-                res.saveLoadGenerationTimeseriesNamesPlus_Excel(d_reconv_generation_per_P2G2Punit, 'P2G2P_REgeneration_hourly_CH_LP.xlsx', 'MWh', country_info, technology_info, name_info)
-            else:
-                for Id, row in enumerate(self.generators):
+        """
+        output: reserve contribution per generator (hourly)
+        """
+        dict_dams_FRRUp = {}
+        dict_dams_FRRDown = {}
+        dict_dams_RRUp = {}
+        dict_dams_RRDown = {}
+        dict_pumps_FRRUp = {}
+        dict_pumps_FRRDown = {}
+        dict_pumps_RRUp = {}
+        dict_pumps_RRDown = {}
+        dict_pumps_daily_FRRUp = {}
+        dict_pumps_daily_FRRDown = {}
+        dict_pumps_daily_RRUp = {}
+        dict_pumps_daily_RRDown = {}
+        dict_nuc_FRRUp = {}
+        dict_nuc_FRRDown = {}
+        dict_nuc_RRUp = {}
+        dict_nuc_RRDown = {}
+        dict_nuc_FRRUp_cand = {}
+        dict_nuc_FRRDown_cand = {}
+        dict_nuc_RRUp_cand = {}
+        dict_nuc_RRDown_cand = {}
+        dict_conv_FRRUp = {}
+        dict_conv_FRRDown = {}
+        dict_conv_RRUp = {}
+        dict_conv_RRDown = {}
+
+        for i in hydro_Dam_CH:
+            dict_dams_FRRUp[i] = list(res_change.expand_array(hydro.frr_up_hydro_dam(i)*baseMVA))
+            dict_dams_FRRDown[i] = list(res_change.expand_array(hydro.frr_down_hydro_dam(i)*baseMVA))
+            dict_dams_RRUp[i] = list(res_change.expand_array(hydro.rr_up_hydro_dam(i)*baseMVA))
+            dict_dams_RRDown[i] = list(res_change.expand_array(hydro.rr_down_hydro_dam(i)*baseMVA))
+        for i in hydro_Pumped_CH_notdaily:
+            dict_pumps_FRRUp[i] = list(res_change.expand_array(hydro.frr_up_hydro_pumped(i)*baseMVA))
+            dict_pumps_FRRDown[i] = list(res_change.expand_array(hydro.frr_down_hydro_pumped(i)*baseMVA))
+            dict_pumps_RRUp[i] = list(res_change.expand_array(hydro.rr_up_hydro_pumped(i)*baseMVA))
+            dict_pumps_RRDown[i] = list(res_change.expand_array(hydro.rr_down_hydro_pumped(i)*baseMVA))
+        for i in hydro_Pumped_CH_daily:
+            dict_pumps_daily_FRRUp[i] = list(res_change.expand_array(hydro.frr_up_hydro_pumped_daily(i)*baseMVA))
+            dict_pumps_daily_FRRDown[i] = list(res_change.expand_array(hydro.frr_down_hydro_pumped_daily(i)*baseMVA))
+            dict_pumps_daily_RRUp[i] = list(res_change.expand_array(hydro.rr_up_hydro_pumped_daily(i)*baseMVA))
+            dict_pumps_daily_RRDown[i] = list(res_change.expand_array(hydro.rr_down_hydro_pumped_daily(i)*baseMVA))   
+        for i in nuclear_CH_exist:
+            dict_nuc_FRRUp[i] = list(res_change.expand_array(cg.frr_up_conv(i)*baseMVA))
+            dict_nuc_FRRDown[i] = list(res_change.expand_array(cg.frr_down_conv(i)*baseMVA))
+            dict_nuc_RRUp[i] = list(res_change.expand_array(cg.rr_up_conv(i)*baseMVA))
+            dict_nuc_RRDown[i] = list(res_change.expand_array(cg.rr_down_conv(i)*baseMVA))
+        for i in nuclear_CH_candidate:
+            dict_nuc_FRRUp_cand[i] = list(res_change.expand_array(CH_nuclear_invest.frr_up_conv_CHNuclear(i)*baseMVA))
+            dict_nuc_FRRDown_cand[i] = list(res_change.expand_array(CH_nuclear_invest.frr_down_conv_CHNuclear(i)*baseMVA))
+            dict_nuc_RRUp_cand[i] = list(res_change.expand_array(CH_nuclear_invest.rr_up_conv_CHNuclear(i)*baseMVA))
+            dict_nuc_RRDown_cand[i] = list(res_change.expand_array(CH_nuclear_invest.rr_down_conv_CHNuclear(i)*baseMVA))
+        for i in conv_CH_and_biomassCH_and_geothermalCH:
+            dict_conv_FRRUp[i] = list(res_change.expand_array(cg_CH_noUC.frr_up_conv_CHLinear(i)*baseMVA))
+            dict_conv_FRRDown[i] = list(res_change.expand_array(cg_CH_noUC.frr_down_conv_CHLinear(i)*baseMVA))
+            dict_conv_RRUp[i] = list(res_change.expand_array(cg_CH_noUC.rr_up_conv_CHLinear(i)*baseMVA)) 
+            dict_conv_RRDown[i] = list(res_change.expand_array(cg_CH_noUC.rr_down_conv_CHLinear(i)*baseMVA)) 
+        
+        df_dams_FRRUp = pd.DataFrame.from_dict(dict_dams_FRRUp)
+        df_dams_FRRDown = pd.DataFrame.from_dict(dict_dams_FRRDown)
+        df_dams_RRUp = pd.DataFrame.from_dict(dict_dams_RRUp)
+        df_dams_RRDown = pd.DataFrame.from_dict(dict_dams_RRDown)
+        df_pumps_FRRUp = pd.DataFrame.from_dict(dict_pumps_FRRUp)
+        df_pumps_FRRDown = pd.DataFrame.from_dict(dict_pumps_FRRDown)
+        df_pumps_RRUp = pd.DataFrame.from_dict(dict_pumps_RRUp)
+        df_pumps_RRDown = pd.DataFrame.from_dict(dict_pumps_RRDown)
+        df_pumps_daily_FRRUp = pd.DataFrame.from_dict(dict_pumps_daily_FRRUp)
+        df_pumps_daily_FRRDown = pd.DataFrame.from_dict(dict_pumps_daily_FRRDown)
+        df_pumps_daily_RRUp = pd.DataFrame.from_dict(dict_pumps_daily_RRUp)
+        df_pumps_daily_RRDown = pd.DataFrame.from_dict(dict_pumps_daily_RRDown)
+        df_nuc_FRRUp = pd.DataFrame.from_dict(dict_nuc_FRRUp)
+        df_nuc_FRRDown = pd.DataFrame.from_dict(dict_nuc_FRRDown)
+        df_nuc_RRUp = pd.DataFrame.from_dict(dict_nuc_RRUp)
+        df_nuc_RRDown = pd.DataFrame.from_dict(dict_nuc_RRDown)
+        df_nuc_FRRUp_cand = pd.DataFrame.from_dict(dict_nuc_FRRUp_cand)
+        df_nuc_FRRDown_cand = pd.DataFrame.from_dict(dict_nuc_FRRDown_cand)
+        df_nuc_RRUp_cand = pd.DataFrame.from_dict(dict_nuc_RRUp_cand)
+        df_nuc_RRDown_cand = pd.DataFrame.from_dict(dict_nuc_RRDown_cand)
+        df_conv_FRRUp = pd.DataFrame.from_dict(dict_conv_FRRUp)
+        df_conv_FRRDown = pd.DataFrame.from_dict(dict_conv_FRRDown)
+        df_conv_RRUp = pd.DataFrame.from_dict(dict_conv_RRUp)
+        df_conv_RRDown = pd.DataFrame.from_dict(dict_conv_RRDown)
+        
+        res.saveExportsImportsMultiple_Excel([df_dams_FRRUp,df_dams_FRRDown,df_pumps_FRRUp,df_pumps_FRRDown,df_pumps_daily_FRRUp,df_pumps_daily_FRRDown,df_nuc_FRRUp,df_nuc_FRRDown,df_nuc_FRRUp_cand,df_nuc_FRRDown_cand,df_conv_FRRUp,df_conv_FRRDown],['FRRup_Dam','FRRdown_Dam','FRRup_Pump','FRRdown_Pump','FRRup_DailyPump','FRRdown_DailyPump','FRRup_Nuc','FRRdown_Nuc','FRRup_NucNEW','FRRdown_NucNEW','FRRup_Conv','FRRdown_Conv'],'ReserveContributionFRR_hourly_CH_LP.xlsx')
+        res.saveExportsImportsMultiple_Excel([df_dams_RRUp,df_dams_RRDown,df_pumps_RRUp,df_pumps_RRDown,df_pumps_daily_RRUp,df_pumps_daily_RRDown,df_nuc_RRUp,df_nuc_RRDown,df_nuc_RRUp_cand,df_nuc_RRDown_cand,df_conv_RRUp,df_conv_RRDown],['RRup_Dam','RRdown_Dam','RRup_Pump','RRdown_Pump','RRup_DailyPump','RRdown_DailyPump','RRup_Nuc','RRdown_Nuc','RRup_NucNEW','RRdown_NucNEW','RRup_Conv','RRdown_Conv'],'ReserveContributionRR_hourly_CH_LP.xlsx')
+        
+        """
+        output: all P2G2P time series
+        """
+        d_CH4_per_P2G2Punit = {}
+        d_H2_per_P2G2Punit = {}
+        d_CO2captured_per_P2G2Punit = {}
+        d_Electrolyzer_consumption_per_P2G2Punit = {}
+        d_CH4DAC_consumption_per_P2G2Punit = {}
+        d_reconv_generation_per_P2G2Punit = {}
+        if candidates_P2X:
+            for Id, row in enumerate(self.generators):
+                if row['Technology'] == 'P2G2P':
+                    d_CH4_per_P2G2Punit[Id] = list(res_change.expand_array(P2X1.get_CH4ForMarket_inv(Id)*baseMVA)) #MWh_th
+                    d_H2_per_P2G2Punit[Id] = list(res_change.expand_array(P2X1.get_H2ForMarket_inv(Id)*baseMVA)) #tonne_H2
+                    d_CO2captured_per_P2G2Punit[Id] = list(res_change.expand_array(P2X1.get_CO2captured_CH4DAC_inv(Id)*baseMVA)) #tonne_CO2
+                    d_Electrolyzer_consumption_per_P2G2Punit[Id] = list(res_change.expand_array(P2X1.get_consumption_EL_inv(Id)*baseMVA)) #tonne_CO2
+                    d_CH4DAC_consumption_per_P2G2Punit[Id] = list(res_change.expand_array(P2X1.get_CH4DAC_consumption_inv(Id)*baseMVA)) #MWh
+                    d_reconv_generation_per_P2G2Punit[Id] = list(res_change.expand_array(P2X1.get_generation_reconv_inv(Id)*baseMVA)) #MWh
+                else:
                     d_CH4_per_P2G2Punit[Id] = [0] * config.timeperiods
                     d_H2_per_P2G2Punit[Id] = [0] * config.timeperiods
                     d_CO2captured_per_P2G2Punit[Id] = [0] * config.timeperiods   
                     d_Electrolyzer_consumption_per_P2G2Punit[Id] = [0] * config.timeperiods    
                     d_CH4DAC_consumption_per_P2G2Punit[Id] = [0] * config.timeperiods
                     d_reconv_generation_per_P2G2Punit[Id] = [0] * config.timeperiods
-                res.saveLoadGenerationTimeseriesNamesPlus_Excel(d_CH4_per_P2G2Punit, 'P2G2P_CH4Market_hourly_CH_LP.xlsx', 'MWh_th', country_info, technology_info, name_info)
-                res.saveLoadGenerationTimeseriesNamesPlus_Excel(d_H2_per_P2G2Punit, 'P2G2P_H2Market_hourly_CH_LP.xlsx', 'tonne_H2', country_info, technology_info, name_info)
-                res.saveLoadGenerationTimeseriesNamesPlus_Excel(d_CO2captured_per_P2G2Punit, 'P2G2P_CO2captured_hourly_CH_LP.xlsx', 'tonne_CO2', country_info, technology_info, name_info)
-                res.saveLoadGenerationTimeseriesNamesPlus_Excel(d_Electrolyzer_consumption_per_P2G2Punit, 'P2G2P_ELconsumption_hourly_CH_LP.xlsx', 'MWh', country_info, technology_info, name_info)
-                res.saveLoadGenerationTimeseriesNamesPlus_Excel(d_CH4DAC_consumption_per_P2G2Punit, 'P2G2P_CH4DACconsumption_hourly_CH_LP.xlsx', 'MWh', country_info, technology_info, name_info)
-                res.saveLoadGenerationTimeseriesNamesPlus_Excel(d_reconv_generation_per_P2G2Punit, 'P2G2P_REgeneration_hourly_CH_LP.xlsx', 'MWh', country_info, technology_info, name_info)
-            
-            """
-            output: state of charge of H2 storages in CH (hourly)
-            """
-            if candidates_P2X:
-                storage_value_H2_all_CH_LP = {}
-                for i in candidates_P2X:
-                    storage_value_H2_all_CH_LP[i] = list(res_change.expand_soc_array(P2X1.get_H2_SoC_inv(i)*baseMVA))# tonnes of H2
-                df_storageH2CH = pd.DataFrame.from_dict(storage_value_H2_all_CH_LP)
-                storage_value_H2_built_CH_LP = {}
-                for i in P2X_built:
-                    storage_value_H2_built_CH_LP[i] = list(res_change.expand_soc_array(P2X1.get_H2_SoC_inv(i)*baseMVA))# tonnes of H2
-                df_storageH2built = pd.DataFrame.from_dict(storage_value_H2_built_CH_LP)
-                res.saveExportsImportsMultiple_Excel([df_storageH2CH,df_storageH2built],['H2SoC_hourly_all','H2SoC_hourly_built'],'P2G2P_H2SoC_hourly_ALL_LP.xlsx')
-            
-            """
-            output: H2/CH4 imports and costs + Revenue from sold H2/CH4 + Revenue from sequestered CO2
-            """
-            if candidates_P2X:
-                import_value_H2_all_CH_LP = {}
-                import_value_CH4_all_CH_LP = {}
-                for i in candidates_P2X:
-                    import_value_H2_all_CH_LP[i] = list(res_change.expand_array(P2X1.get_H2imports(i)*baseMVA))# tonnes of H2
-                    import_value_CH4_all_CH_LP[i] = list(res_change.expand_array(P2X1.get_CH4imports(i)*baseMVA))# MWh-LHV
-                df_H2importCH = pd.DataFrame.from_dict(import_value_H2_all_CH_LP)
-                df_CH4importCH = pd.DataFrame.from_dict(import_value_CH4_all_CH_LP)
-                importcost_value_H2_all_CH_LP = {}
-                importcost_value_CH4_all_CH_LP  = {}
-                revenue_H2_LP = {}
-                revenue_CH4_LP = {}
-                revenue_CO2_LP = {}
-                for i in candidates_P2X:
-                    importcost_value_H2_all_CH_LP[i] = list(res_change.expand_array(P2X1.get_H2imports_costs(i)))# EUR
-                    importcost_value_CH4_all_CH_LP[i] = list(res_change.expand_array(P2X1.get_CH4imports_costs(i)))# EUR
-                for i in P2X_built:
-                    revenue_H2_LP[i] = list(res_change.expand_array(P2X1.get_H2sell_revenue(i)))# EUR
-                    revenue_CH4_LP[i] = list(res_change.expand_array(P2X1.get_CH4sell_revenue(i)))# EUR
-                    revenue_CO2_LP[i] = list(res_change.expand_array(P2X1.get_CO2store_revenue(i)))# EUR
-                df_H2importcostCH = pd.DataFrame.from_dict(importcost_value_H2_all_CH_LP)
-                df_CH4importcostCH = pd.DataFrame.from_dict(importcost_value_CH4_all_CH_LP)
-                df_H2revenueCH = pd.DataFrame.from_dict(revenue_H2_LP)
-                df_CH4revenueCH = pd.DataFrame.from_dict(revenue_CH4_LP)
-                df_CO2revenueCH = pd.DataFrame.from_dict(revenue_CO2_LP)
-                res.saveExportsImportsMultiple_Excel([df_H2importCH,df_H2importcostCH,df_CH4importCH,df_CH4importcostCH],['H2import_hourly_all','H2importcost_hourly_all','CH4import_hourly_all','CH4importcost_hourly_all'],'P2G2P_ImportsCosts_hourly_ALL_LP.xlsx')
-                res.saveExportsImportsMultiple_Excel([df_H2revenueCH,df_CH4revenueCH,df_CO2revenueCH],['H2revenue_hourly_all','CH4revenue_hourly_all', 'CO2revenue_hourly_all'],'P2G2P_RevenuesCarriers_hourly_ALL_LP.xlsx')
+            res.saveLoadGenerationTimeseriesNamesPlus_Excel(d_CH4_per_P2G2Punit, 'P2G2P_CH4Market_hourly_CH_LP.xlsx', 'MWh_th', country_info, technology_info, name_info)
+            res.saveLoadGenerationTimeseriesNamesPlus_Excel(d_H2_per_P2G2Punit, 'P2G2P_H2Market_hourly_CH_LP.xlsx', 'tonne_H2', country_info, technology_info, name_info)
+            res.saveLoadGenerationTimeseriesNamesPlus_Excel(d_CO2captured_per_P2G2Punit, 'P2G2P_CO2captured_hourly_CH_LP.xlsx', 'tonne_CO2', country_info, technology_info, name_info)
+            res.saveLoadGenerationTimeseriesNamesPlus_Excel(d_Electrolyzer_consumption_per_P2G2Punit, 'P2G2P_ELconsumption_hourly_CH_LP.xlsx', 'MWh', country_info, technology_info, name_info)
+            res.saveLoadGenerationTimeseriesNamesPlus_Excel(d_CH4DAC_consumption_per_P2G2Punit, 'P2G2P_CH4DACconsumption_hourly_CH_LP.xlsx', 'MWh', country_info, technology_info, name_info)
+            res.saveLoadGenerationTimeseriesNamesPlus_Excel(d_reconv_generation_per_P2G2Punit, 'P2G2P_REgeneration_hourly_CH_LP.xlsx', 'MWh', country_info, technology_info, name_info)
+        else:
+            for Id, row in enumerate(self.generators):
+                d_CH4_per_P2G2Punit[Id] = [0] * config.timeperiods
+                d_H2_per_P2G2Punit[Id] = [0] * config.timeperiods
+                d_CO2captured_per_P2G2Punit[Id] = [0] * config.timeperiods   
+                d_Electrolyzer_consumption_per_P2G2Punit[Id] = [0] * config.timeperiods    
+                d_CH4DAC_consumption_per_P2G2Punit[Id] = [0] * config.timeperiods
+                d_reconv_generation_per_P2G2Punit[Id] = [0] * config.timeperiods
+            res.saveLoadGenerationTimeseriesNamesPlus_Excel(d_CH4_per_P2G2Punit, 'P2G2P_CH4Market_hourly_CH_LP.xlsx', 'MWh_th', country_info, technology_info, name_info)
+            res.saveLoadGenerationTimeseriesNamesPlus_Excel(d_H2_per_P2G2Punit, 'P2G2P_H2Market_hourly_CH_LP.xlsx', 'tonne_H2', country_info, technology_info, name_info)
+            res.saveLoadGenerationTimeseriesNamesPlus_Excel(d_CO2captured_per_P2G2Punit, 'P2G2P_CO2captured_hourly_CH_LP.xlsx', 'tonne_CO2', country_info, technology_info, name_info)
+            res.saveLoadGenerationTimeseriesNamesPlus_Excel(d_Electrolyzer_consumption_per_P2G2Punit, 'P2G2P_ELconsumption_hourly_CH_LP.xlsx', 'MWh', country_info, technology_info, name_info)
+            res.saveLoadGenerationTimeseriesNamesPlus_Excel(d_CH4DAC_consumption_per_P2G2Punit, 'P2G2P_CH4DACconsumption_hourly_CH_LP.xlsx', 'MWh', country_info, technology_info, name_info)
+            res.saveLoadGenerationTimeseriesNamesPlus_Excel(d_reconv_generation_per_P2G2Punit, 'P2G2P_REgeneration_hourly_CH_LP.xlsx', 'MWh', country_info, technology_info, name_info)
+        
+        """
+        output: state of charge of H2 storages in CH (hourly)
+        """
+        if candidates_P2X:
+            storage_value_H2_all_CH_LP = {}
+            for i in candidates_P2X:
+                storage_value_H2_all_CH_LP[i] = list(res_change.expand_soc_array(P2X1.get_H2_SoC_inv(i)*baseMVA))# tonnes of H2
+            df_storageH2CH = pd.DataFrame.from_dict(storage_value_H2_all_CH_LP)
+            storage_value_H2_built_CH_LP = {}
+            for i in P2X_built:
+                storage_value_H2_built_CH_LP[i] = list(res_change.expand_soc_array(P2X1.get_H2_SoC_inv(i)*baseMVA))# tonnes of H2
+            df_storageH2built = pd.DataFrame.from_dict(storage_value_H2_built_CH_LP)
+            res.saveExportsImportsMultiple_Excel([df_storageH2CH,df_storageH2built],['H2SoC_hourly_all','H2SoC_hourly_built'],'P2G2P_H2SoC_hourly_ALL_LP.xlsx')
+        
+        """
+        output: H2/CH4 imports and costs + Revenue from sold H2/CH4 + Revenue from sequestered CO2
+        """
+        if candidates_P2X:
+            import_value_H2_all_CH_LP = {}
+            import_value_CH4_all_CH_LP = {}
+            for i in candidates_P2X:
+                import_value_H2_all_CH_LP[i] = list(res_change.expand_array(P2X1.get_H2imports(i)*baseMVA))# tonnes of H2
+                import_value_CH4_all_CH_LP[i] = list(res_change.expand_array(P2X1.get_CH4imports(i)*baseMVA))# MWh-LHV
+            df_H2importCH = pd.DataFrame.from_dict(import_value_H2_all_CH_LP)
+            df_CH4importCH = pd.DataFrame.from_dict(import_value_CH4_all_CH_LP)
+            importcost_value_H2_all_CH_LP = {}
+            importcost_value_CH4_all_CH_LP  = {}
+            revenue_H2_LP = {}
+            revenue_CH4_LP = {}
+            revenue_CO2_LP = {}
+            for i in candidates_P2X:
+                importcost_value_H2_all_CH_LP[i] = list(res_change.expand_array(P2X1.get_H2imports_costs(i)))# EUR
+                importcost_value_CH4_all_CH_LP[i] = list(res_change.expand_array(P2X1.get_CH4imports_costs(i)))# EUR
+            for i in P2X_built:
+                revenue_H2_LP[i] = list(res_change.expand_array(P2X1.get_H2sell_revenue(i)))# EUR
+                revenue_CH4_LP[i] = list(res_change.expand_array(P2X1.get_CH4sell_revenue(i)))# EUR
+                revenue_CO2_LP[i] = list(res_change.expand_array(P2X1.get_CO2store_revenue(i)))# EUR
+            df_H2importcostCH = pd.DataFrame.from_dict(importcost_value_H2_all_CH_LP)
+            df_CH4importcostCH = pd.DataFrame.from_dict(importcost_value_CH4_all_CH_LP)
+            df_H2revenueCH = pd.DataFrame.from_dict(revenue_H2_LP)
+            df_CH4revenueCH = pd.DataFrame.from_dict(revenue_CH4_LP)
+            df_CO2revenueCH = pd.DataFrame.from_dict(revenue_CO2_LP)
+            res.saveExportsImportsMultiple_Excel([df_H2importCH,df_H2importcostCH,df_CH4importCH,df_CH4importcostCH],['H2import_hourly_all','H2importcost_hourly_all','CH4import_hourly_all','CH4importcost_hourly_all'],'P2G2P_ImportsCosts_hourly_ALL_LP.xlsx')
+            res.saveExportsImportsMultiple_Excel([df_H2revenueCH,df_CH4revenueCH,df_CO2revenueCH],['H2revenue_hourly_all','CH4revenue_hourly_all', 'CO2revenue_hourly_all'],'P2G2P_RevenuesCarriers_hourly_ALL_LP.xlsx')
 
-            """
-            output: H2 variables (non-import) all together
-            """
-            if candidates_P2X:
-                H2_from_EL = {}
-                H2_for_CH4 = {}
-                H2_for_Market = {}
-                H2_for_Gen = {}
-                for i in candidates_P2X:
-                    H2_from_EL[i] = list(res_change.expand_array(P2X1.get_H2production_EL(i)*baseMVA))# tonnes of H2
-                    H2_for_CH4[i] = list(res_change.expand_array(P2X1.get_H2production_4Meth(i)*baseMVA))# tonnes of H2
-                    H2_for_Market[i] = list(res_change.expand_array(P2X1.get_H2ForMarket_inv(i)*baseMVA))# tonnes of H2
-                    H2_for_Gen[i] = list(res_change.expand_array(P2X1.get_H2production_GEN(i)*baseMVA))# tonnes of H2
-                df_H2ELCH = pd.DataFrame.from_dict(H2_from_EL)
-                df_H2CH4CH = pd.DataFrame.from_dict(H2_for_CH4)
-                df_H2MarketCH = pd.DataFrame.from_dict(H2_for_Market)
-                df_H2GENCH = pd.DataFrame.from_dict(H2_for_Gen)
-                res.saveExportsImportsMultiple_Excel([df_H2ELCH,df_H2CH4CH,df_H2MarketCH,df_H2GENCH],['H2byEL_hourly_all','H2meth_hourly_all','H2market_hourly_all','H2recon_hourly_all'],'P2G2P_H2vars_hourly_LP.xlsx')
-            
-            # Only for matlab workflow
-            if __name__ == "__main__":
-                #get results and save them in a datetime stamped folder
-                datestring = datetime.datetime.now().strftime("%Y-%m-%d_%H-%M-%S")
-                new_results_folder = os.path.join("results", datestring)
-                os.makedirs(new_results_folder, exist_ok=True)
-                csv_extension = "csv"
-                result_csv = glob.glob(f"*.{csv_extension}")
-                xlsx_extension = "xlsx"
-                result_xlsx = glob.glob(f"*.{xlsx_extension}")
-                for f in result_csv:
-                    shutil.copy(f, new_results_folder)
-                for f in result_xlsx:
-                    shutil.copy(f, new_results_folder)
-            
+        """
+        output: H2 variables (non-import) all together
+        """
+        if candidates_P2X:
+            H2_from_EL = {}
+            H2_for_CH4 = {}
+            H2_for_Market = {}
+            H2_for_Gen = {}
+            for i in candidates_P2X:
+                H2_from_EL[i] = list(res_change.expand_array(P2X1.get_H2production_EL(i)*baseMVA))# tonnes of H2
+                H2_for_CH4[i] = list(res_change.expand_array(P2X1.get_H2production_4Meth(i)*baseMVA))# tonnes of H2
+                H2_for_Market[i] = list(res_change.expand_array(P2X1.get_H2ForMarket_inv(i)*baseMVA))# tonnes of H2
+                H2_for_Gen[i] = list(res_change.expand_array(P2X1.get_H2production_GEN(i)*baseMVA))# tonnes of H2
+            df_H2ELCH = pd.DataFrame.from_dict(H2_from_EL)
+            df_H2CH4CH = pd.DataFrame.from_dict(H2_for_CH4)
+            df_H2MarketCH = pd.DataFrame.from_dict(H2_for_Market)
+            df_H2GENCH = pd.DataFrame.from_dict(H2_for_Gen)
+            res.saveExportsImportsMultiple_Excel([df_H2ELCH,df_H2CH4CH,df_H2MarketCH,df_H2GENCH],['H2byEL_hourly_all','H2meth_hourly_all','H2market_hourly_all','H2recon_hourly_all'],'P2G2P_H2vars_hourly_LP.xlsx')
+        
+        # Only for matlab workflow
+        if __name__ == "__main__":
+            #get results and save them in a datetime stamped folder
+            datestring = datetime.datetime.now().strftime("%Y-%m-%d_%H-%M-%S")
+            new_results_folder = os.path.join("results", datestring)
+            os.makedirs(new_results_folder, exist_ok=True)
+            csv_extension = "csv"
+            result_csv = glob.glob(f"*.{csv_extension}")
+            xlsx_extension = "xlsx"
+            result_xlsx = glob.glob(f"*.{xlsx_extension}")
+            for f in result_csv:
+                shutil.copy(f, new_results_folder)
+            for f in result_xlsx:
+                shutil.copy(f, new_results_folder)
+        
         duration_log_dict['17-3'] = (time.time() - time_restarted) / 60
         logging.debug('Within GetOptimization, the total time for 17-3 was: ' + str(duration_log_dict['17-3']) + ' minutes')
         time_restarted = time.time()
 
-        # Export stats, including timing information
-        saveSelectedStats(opt, duration_log_dict, results_folder)
+        # Export stats, including timing information and the run's own settings.
+        # last_stage is stated rather than left to be inferred: this folder holds
+        # whichever stage ran last, and its name says which one only by accident.
+        saveSelectedStats(
+            opt, duration_log_dict, results_folder,
+            run_settings={
+                'last_stage': 'operation' if config.force_resolve_market_stage else 'investment',
+                'force_resolve_market_stage': config.force_resolve_market_stage,
+                'timeperiods': config.timeperiods,
+                'export_raw_model_details': config.export_raw_model_details,
+                'export_parquet': config.export_parquet,
+            },
+        )
 
-class CentIvModule(Plugin):
+class CentIvModule:
     """Run CentIv simulations"""
     
     @classmethod

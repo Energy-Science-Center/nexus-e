@@ -1,0 +1,4 @@
+Parameter,Value,Description
+chf_to_eur,1.1,CHF to Euro conversion rate
+wacc,0.05,Weighted Average Cost of Capital
+lifetime,30,Asset lifetime in years

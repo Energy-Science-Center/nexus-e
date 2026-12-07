@@ -1,0 +1,17 @@
+Parameter,Value,Description
+EndYr,2100,End year for generator operation (50yrNucl)
+CandidateUnit,1,Candidate unit flag
+status,1,Generator status
+VOM_Cost,1,Non-fuel variable O&M (Euro/MWh)
+GenEffic,1,Efficiency/HeatRate (MWh elec / MWh heat)
+CO2Rate,0,CO2 Emission Rate (ton CO2 / MWh elec)
+Lifetime,30,Lifetime in years
+InvCost_E,0,Investment Cost for Energy (Euro/MWh-el/yr)
+InvCost_Charge,0,Investment Cost for Charging (Euro/MWe/yr)
+StartCost,0,StartUp Cost (Euro/MW/start)
+meanErrorForecast24h,0,Mean Error Forecast 24h
+sigmaErrorForecast24h,0,Sigma Error Forecast 24 hr
+Qmax,0,Qmax
+Qmin,0,Qmin
+FuelType,none,Fuel Type
+CO2Type,CO2,CO2 Price Indicator

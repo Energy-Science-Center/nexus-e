@@ -1,0 +1,57 @@
+nexus_technology,cross_identifier,exclusion_kind,negligible_group,note
+Battery,battery_out,,,
+Battery (Load),battery_in,,,
+Nuclear,nuclear,,,
+PV Roof,spv_rooftop,,,
+PV Alpine,spv_mountain,,,
+PV Facade,spv_facade,,,
+PV Agri,spv_agriculture,,,
+Wind Onshore,wind_on,,,
+Wind Offshore,wind_off,,,
+Hydro Dam,hydro_dam,,,
+Hydro RoR,hydro_ror,,,
+Pump,phs_out,,,
+Pump (Load),phs_in,,,
+Gas CC,methane_cc_woccs,,,"unabated fossil gas; CROSS cannot express fuel origin, so this sums with Gas CC-Syn"
+Gas CC-Syn,methane_cc_woccs,,,synthetic gas; sums with fossil Gas CC (see note there)
+Gas CC-CCS,methane_cc_ccs,,,
+Waste,waste_chp_woccs,,,
+Biomass,wood_chp_woccs,,,
+Biogas,methane_chp_woccs,,,
+P2G2P,fuel_cell_h2,,,
+P2G2P (Load),electrolysis,,,sums with idProfile_eHydrogen: distinct electricity (endogenous storage charging vs exogenous H2 demand profile)
+Geothermal,geothermal_pp,,,summed with Geothermal-Advanced; CROSS has one geothermal identifier
+Geothermal-Advanced,geothermal_pp,,,summed with Geothermal
+Imports,,structural,,gross border flow incl. transit; imports come from the non-transit columns of the monthly flows table
+Exports,,structural,,gross border flow incl. transit; exports come from the non-transit columns of the monthly flows table
+Methanation (Load),power_to_liquid,,,
+DAC (Load),dac,,,
+idProfile,elec_appliances,,,
+idProfile_eMobility,ldv,,,
+idProfile_eHeatPump,space_heating_heat_pump,,,
+idProfile_eHydrogen,electrolysis,,,sums with P2G2P (Load): distinct electricity (exogenous H2 demand profile vs endogenous storage charging)
+Imports (Net),,structural,,derived: equals Imports minus |Exports|; CROSS wants both directions
+Load (Net),,structural,,derived: Load (Total) minus PV and wind generation
+Load (Total),,structural,,aggregate of the demand rows; would double-count the itemised end-uses
+DSM,,expected_negligible,dsm,pure demand shifting; the pair nets to zero over a year
+DSM (Up),,expected_negligible,dsm,upward half of DSM
+EMob Shift,,expected_negligible,emob_shift,shifting within e-mobility; the energy is already in ldv
+EMob Shift (Up),,expected_negligible,emob_shift,upward half of EMob Shift
+HP Shift,,structural,,"consumption is reported on unshifted profiles; the ~0.2 TWh/a COP residual of shifting is deliberately not attributed (decision 2026-08-24)"
+HP Shift (Up),,structural,,upward half of HP Shift; see the HP Shift note
+Load Shed,,expected_negligible,load_shed,unserved energy; no CROSS identifier; ~0.0003 TWh at worst so far
+Load Shed Ind,,expected_negligible,load_shed_ind,industrial unserved energy; zero in every schema scanned
+PV Highway,,expected_negligible,pv_highway,zero in every schema scanned (nuclear2025 and 35by35)
+PV OpenField,,expected_negligible,pv_openfield,zero in every schema scanned
+Coal,,expected_negligible,coal,zero in every schema scanned
+Lignite,,expected_negligible,lignite,zero in every schema scanned
+Oil,liquids_oc_woccs,,,oil-fired open cycle without CCS
+CSP,,expected_negligible,csp,zero in every schema scanned
+Marine,,expected_negligible,marine,zero in every schema scanned
+CAES,,expected_negligible,caes,zero in every schema scanned
+CAES (Load),,expected_negligible,caes,zero in every schema scanned
+LAES,,expected_negligible,laes,zero in every schema scanned
+LAES (Load),,expected_negligible,laes,zero in every schema scanned
+Gas Other,methane_pp_other,,,methane plant of unspecified type
+Other RES,,expected_negligible,other_res,zero in every schema scanned
+Other NonRES,,expected_negligible,other_nonres,zero in every schema scanned

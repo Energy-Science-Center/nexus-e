@@ -1,0 +1,39 @@
+id,level,parent_id,label
+elec_appliances,0,,Base
+freight_road,0,,Freight road
+ldv,1,freight_road,Light duty vehicles
+truck,1,freight_road,Trucks
+freight_road_other,1,freight_road,Other freight road
+fuel_production,0,,Fuel production
+electrolysis,1,fuel_production,Electrolysis
+methane_pyrolysis,1,fuel_production,Methane pyrolysis
+power_to_liquid,1,fuel_production,Power to liquids
+fuel_production_other,1,fuel_production,Other fuel production
+passenger,0,,Passenger vehicles
+road_private,1,passenger,Public EV
+road_public,1,passenger,Private EV
+passenger_other,1,passenger,Other EV
+process_heat,0,,Process heat
+process_heat_boiler_electrode,1,process_heat,Process heat: Electrode boiler
+process_heat_heat_pump,1,process_heat,Process heat: Heat pump
+process_heat_heater_elec,1,process_heat,Process heat - Electric heater
+process_heat_other,1,process_heat,Other process heat
+rail,0,,Rail
+freight_rail,1,rail,Freight rail
+passenger_rail,1,rail,Passenger rail
+rail_other,1,rail,Other rail
+space_heating,0,,Space heating
+space_heating_boiler_electrode,1,space_heating,Space heating: Electrode boiler
+space_heating_heat_pump,1,space_heating,Space heating: Heat pump 
+space_heating_heater_elec,1,space_heating,Space heating: Electric heater
+space_heating_other,1,space_heating,Other space heating 
+exports,0,,Exports
+storage,0,,Storage
+battery_in,1,storage,Batteries
+phs_in,1,storage,Pumped hydro
+storage_other,1,storage,Other storage
+grid_losses,0,,Grid losses
+storage_losses,0,,Storage losses
+dac,0,,CCS
+data_centers,0,,Data centers
+other,0,,Other

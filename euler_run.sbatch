@@ -168,12 +168,12 @@ if [[ -z "${DATABASE:-}" ]]; then
 
   echo "Submitting jobs for EXPERIMENT_TAG=${EXPERIMENT_TAG}"
   for job in "${JOBS[@]}"; do
-    # Split "database|playlist" into separate variables
-    IFS='|' read -r db playlist <<< "$job"
-    echo "  -> DATABASE=$db, PLAYLIST=$playlist"
+    # Split "database|playlist[|output_name|copy_suffix]" into separate variables
+    IFS='|' read -r db playlist output_name_override copy_suffix <<< "$job"
+    echo "  -> DATABASE=$db, PLAYLIST=$playlist, OUTPUT_NAME_OVERRIDE=${output_name_override:-<auto>}, COPY_SUFFIX=${copy_suffix:-<random>}"
 
     # Build sbatch command with optional email notifications
-    SBATCH_CMD="sbatch --export=ALL,DATABASE=\"$db\",PLAYLIST_NAME=\"$playlist\",EXPERIMENT_TAG=\"$EXPERIMENT_TAG\",MANIFEST_PATH=\"$MANIFEST_PATH\""
+    SBATCH_CMD="sbatch --export=ALL,DATABASE=\"$db\",PLAYLIST_NAME=\"$playlist\",OUTPUT_NAME_OVERRIDE=\"${output_name_override:-}\",COPY_SUFFIX=\"${copy_suffix:-}\",EXPERIMENT_TAG=\"$EXPERIMENT_TAG\",MANIFEST_PATH=\"$MANIFEST_PATH\""
 
     if [[ -n "${EMAIL_ADDRESS:-}" ]]; then
       SBATCH_CMD="$SBATCH_CMD --mail-type=END,FAIL --mail-user=\"$EMAIL_ADDRESS\""
@@ -223,8 +223,8 @@ trap record_failure ERR
 
 
 
-OUTPUT_NAME="run_${DATABASE}_${PLAYLIST_NAME}"
-SIM_FOLDER="run_${DATABASE}_${PLAYLIST_NAME}"
+OUTPUT_NAME="${OUTPUT_NAME_OVERRIDE:-run_${DATABASE}_${PLAYLIST_NAME}}"
+SIM_FOLDER="${OUTPUT_NAME_OVERRIDE:-run_${DATABASE}_${PLAYLIST_NAME}}"
 
 
 
@@ -270,7 +270,6 @@ echo "Logged job start to manifest with log paths"
 
 cd "$REPO_PATH" || { echo "Repo not found at $REPO_PATH"; exit 1; }
 
-
 # cp -r ./ "$SCRATCH_DIR/nexus-e-framework"
 rsync -a ./ $SCRATCH_DIR/nexus-e-framework --exclude .git
 find . -maxdepth 1 -type f -exec cp {} "$SCRATCH_DIR/nexus-e-framework" \;
@@ -287,7 +286,7 @@ cd "$SCRATCH_DIR/nexus-e-framework" || exit 1
 CONFIG="config.toml"
 if [[ ! -f "$CONFIG" ]]; then
   echo "ERROR: config.toml not found" >&2
-  echo "Create one by running: uv run config.toml --setup" >&2
+  echo "Create one by running: uv run nexus-e --setup" >&2
   exit 3
 fi
 

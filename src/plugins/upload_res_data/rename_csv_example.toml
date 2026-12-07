@@ -1,0 +1,15 @@
+# Settings for: python -m src.plugins.upload_res_data.rename_all_csv_files path/to/rename.toml
+# Copy this file, adapt it, and pass its path. Every setting is required.
+
+# Folder holding the data folders (wind_data/, pv_data/, ...); backups go to <base_folder>/_backup/
+base_folder = "src/plugins/upload_res_data"
+
+# Subfolders to rename, relative to base_folder; [] = every subfolder with CSV files
+folders = ["ror_data/rcp26", "pv_data/rcp45"]
+
+# true = only print the resulting columns, write nothing
+dry_run = true
+
+# A folder already has a backup: false = restore the originals from it and rename from scratch,
+# true = replace the backup with the current files and rename them (new input files only)
+overwrite_backup = false

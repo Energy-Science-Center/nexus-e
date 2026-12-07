@@ -11,6 +11,8 @@ from nexus_e_interface.plugin import Plugin
 @dataclass
 class Parameters:
     cost_scenario: Literal["Low", "Reference", "High"] = "Reference"
+    update_non_ch_costs: bool = True
+    technologies: list[str] | None = None  # if None, update all technologies
     
 
 class NexusePlugin(Plugin):
@@ -55,6 +57,7 @@ class NexusePlugin(Plugin):
       
 
     def run(self) -> None:
+        logging.info(f"Updating investment costs on database: {self.__settings.dbName} on host: {self.__settings.host}")
         logging.debug("Starting Investment cost data update process...")
         
         # Test database connection first
@@ -67,27 +70,24 @@ class NexusePlugin(Plugin):
             logging.error(f"Failed to connect to database: {e}")
             self.database_available = False
         
-        self.__update_cost()
-
-    def __update_cost(self):
-        """Main orchestrator for cost update process."""
-        cost_lookup, fom_lookup = self.__get_new_costs()
+        cost_lookup, fom_lookup, vom_lookup = self.__get_new_costs()
         if cost_lookup:
-            self.__update_database_costs(cost_lookup, fom_lookup)
+            self.__update_database_costs(cost_lookup, fom_lookup, vom_lookup)
         logging.info("Investment cost data update process completed")
 
     def __get_new_costs(self):
         """Prepare all cost data from CSV files.
         
         Returns:
-            tuple: (cost_lookup dict, fom_lookup dict)
+            tuple: (cost_lookup dict, fom_lookup dict, vom_lookup dict)
         """
         df_investment_costs = self.__read_investment_costs()
         if df_investment_costs.empty:
-            return {}, {}
+            return {}, {}, {}
         
         df_annualization = self.__read_annualization_parameters()
         df_fom_costs = self.__read_fom_costs()
+        df_vom_costs = self.__read_vom_costs()
         currency_conversion = self.__read_currency_conversion()
         
         df_costs = self.__calculate_annualized_costs(
@@ -96,8 +96,9 @@ class NexusePlugin(Plugin):
         cost_lookup = self.__create_cost_lookup(df_costs)
         cost_lookup = self.__add_pv_roof_aggregation(cost_lookup)
         fom_lookup = self.__create_fom_lookup(df_fom_costs)
+        vom_lookup = self.__create_vom_lookup(df_vom_costs)
         
-        return cost_lookup, fom_lookup
+        return cost_lookup, fom_lookup, vom_lookup
 
     def __read_investment_costs(self):
         """Load and filter investment costs CSV by cost scenario.
@@ -146,6 +147,22 @@ class NexusePlugin(Plugin):
             Path(__file__).parent / "cost_data" / "FOM_costs.csv"
         )
         return pd.read_csv(fom_cost_path)
+
+    def __read_vom_costs(self):
+        """Load VOM costs CSV.
+        
+        Returns:
+            pd.DataFrame: Variable O&M costs data
+        """
+        vom_cost_path = (
+            Path(__file__).parent / "cost_data" / "VOM_costs.csv"
+        )
+        if not vom_cost_path.exists():
+            return pd.DataFrame(columns=["Technology", "VOM_Cost", "Region"])
+        df = pd.read_csv(vom_cost_path)
+        if "Region" not in df.columns:
+            df["Region"] = "All"
+        return df
 
     def __read_currency_conversion(self):
         """Load currency conversion factors CSV.
@@ -217,7 +234,7 @@ class NexusePlugin(Plugin):
         
         return df_costs
 
-    def __create_cost_lookup(self, df_costs):
+    def __create_cost_lookup(self, df_costs: pd.DataFrame) -> dict:
         """Create lookup dictionary from cost dataframe.
         
         Args:
@@ -234,7 +251,7 @@ class NexusePlugin(Plugin):
             for _, row in df_costs.iterrows()
         }
 
-    def __add_pv_roof_aggregation(self, cost_lookup):
+    def __add_pv_roof_aggregation(self, cost_lookup: dict) -> dict:
         """Add weighted PV-roof costs for 100-1000 kWp size class.
         
         Combines 100-300 kWp and 300-1000 kWp data using capacity weights.
@@ -284,7 +301,7 @@ class NexusePlugin(Plugin):
         
         return cost_lookup
 
-    def __create_fom_lookup(self, df_fom_costs):
+    def __create_fom_lookup(self, df_fom_costs: pd.DataFrame) -> dict:
         """Create FOM cost lookup dictionary.
         
         Args:
@@ -294,8 +311,8 @@ class NexusePlugin(Plugin):
             dict: Lookup dict with (Technology, Year) -> (percentage, annualized_costs)
         """
         # Fill NaN values with 0
-        df_fom_costs["percentage_per_annualizedCosts"] = (
-            df_fom_costs["percentage_per_annualizedCosts"].fillna(0)
+        df_fom_costs["percentage_per_investmentCost"] = (
+            df_fom_costs["percentage_per_investmentCost"].fillna(0)
         )
         df_fom_costs["annualized_costs [EUR/kW/Year]"] = (
             df_fom_costs["annualized_costs [EUR/kW/Year]"].fillna(0)
@@ -304,18 +321,36 @@ class NexusePlugin(Plugin):
         # Create lookup dictionary
         return {
             (row["Technology"], row["Year"]): (
-                row["percentage_per_annualizedCosts"],
+                row["percentage_per_investmentCost"],
                 row["annualized_costs [EUR/kW/Year]"]
             )
             for _, row in df_fom_costs.iterrows()
         }
 
-    def __update_database_costs(self, cost_lookup, fom_lookup):
+    def __create_vom_lookup(self, df_vom_costs: pd.DataFrame) -> dict:
+        """Create VOM cost lookup dictionary.
+        
+        Args:
+            df_vom_costs: Variable O&M costs data
+            
+        Returns:
+            dict: Lookup dict with (Technology, Region) -> VOM_Cost
+        """
+        if df_vom_costs.empty:
+            return {}
+            
+        return {
+            (row["Technology"], row["Region"]): row["VOM_Cost"]
+            for _, row in df_vom_costs.iterrows()
+        }
+
+    def __update_database_costs(self, cost_lookup: dict, fom_lookup: dict, vom_lookup: dict) -> None:
         """Update generator configuration costs in database.
         
         Args:
             cost_lookup: Dictionary mapping (Technology, Size, Year) to costs
             fom_lookup: Dictionary mapping (Technology, Year) to FOM costs
+            vom_lookup: Dictionary mapping Technology to VOM costs
         """
         if not self.database_available:
             logging.warning("Database not available - skipping cost update")
@@ -349,7 +384,14 @@ class NexusePlugin(Plugin):
             )
             
             all_gen_ids = df_gendata["idGen"].tolist()
-            
+
+            # Get all buses to map idBus -> Country
+            stmt_busdata = select(Busdata.idBus, Busdata.Country)
+            busdata_results = session.exec(stmt_busdata).all()
+            bus_country_lookup = {
+                b.idBus: b.Country for b in busdata_results
+            }
+
             # Fetch ALL configurations in one query
             stmt_all_configs = select(GenConfiguration).where(
                 GenConfiguration.idGen.in_(all_gen_ids)
@@ -393,6 +435,10 @@ class NexusePlugin(Plugin):
             updated_techs_inv = {}
             # Track which technologies had FOM_Cost updated
             updated_techs_fom = {}
+            # Track which technologies had VOM_Cost updated
+            updated_techs_vom = {}
+            # Track skipped non-CH generators
+            skipped_non_ch_count = 0
             
             # Mapping from idGenConfig to year
             config_year_mapping = {
@@ -401,6 +447,16 @@ class NexusePlugin(Plugin):
                 5: 2050
             }
             
+            if self.__settings.technologies is not None:
+                tech_year_generators = {
+                    (tech, year): gen_ids
+                    for (tech, year), gen_ids in tech_year_generators.items()
+                    if tech in self.__settings.technologies
+                }
+                logging.info(
+                    f"Filtering to technologies: {', '.join(self.__settings.technologies)}"
+                )
+
             for (tech, year), gen_ids in tech_year_generators.items():
                 tech_updated = 0
                 tech_not_found = 0
@@ -410,10 +466,25 @@ class NexusePlugin(Plugin):
                     configs = configs_by_gen_id.get(gen_id, [])
                     
                     for config in configs:
+                        # Determine country
+                        country = bus_country_lookup.get(config.idBus)
+                        is_ch = country == "CH"
+                        
+                        # Skip if update_non_ch_costs is False and country is not CH
+                        if (
+                            not self.__settings.update_non_ch_costs
+                            and not is_ch
+                        ):
+                             skipped_non_ch_count += 1
+                             continue
+
                         # Determine the correct year from idGenConfig
                         config_year = config_year_mapping.get(
                             config.idGenConfig, year
                         )
+
+                        # Determine region for logging
+                        region = "CH" if is_ch else "nonCH"
                         
                         size_key = ""
                         
@@ -460,9 +531,10 @@ class NexusePlugin(Plugin):
                             config.InvCost = float(annualized_inv_cost * 1000)
                             
                             # Track InvCost update
-                            if tech not in updated_techs_inv:
-                                updated_techs_inv[tech] = 0
-                            updated_techs_inv[tech] += 1
+                            inv_key = f"{tech} [{region}]"
+                            if inv_key not in updated_techs_inv:
+                                updated_techs_inv[inv_key] = 0
+                            updated_techs_inv[inv_key] += 1
                             
                             # Calculate FOM_Cost based on FOM_costs.csv
                             # using config_year
@@ -495,13 +567,27 @@ class NexusePlugin(Plugin):
                                 fom_cost_value > 0
                                 or fom_key in fom_lookup
                             ):
-                                if tech not in updated_techs_fom:
-                                    updated_techs_fom[tech] = 0
-                                updated_techs_fom[tech] += 1
+                                fom_track_key = f"{tech} [{region}]"
+                                if fom_track_key not in updated_techs_fom:
+                                    updated_techs_fom[fom_track_key] = 0
+                                updated_techs_fom[fom_track_key] += 1
                             
-                            # Set VOM cost to 0
-                            config.VOM_Cost = 0.0
+                            # Update VOM cost only if specified
+                            vom_key = (tech, region)
+                            vom_updated_value = None
+                            if vom_key in vom_lookup:
+                                vom_updated_value = float(vom_lookup[vom_key])
+                                config.VOM_Cost = vom_updated_value
+                            elif (tech, "All") in vom_lookup:
+                                vom_updated_value = float(vom_lookup[(tech, "All")])
+                                config.VOM_Cost = vom_updated_value
                             
+                            if vom_updated_value is not None:
+                                vom_track_key = f"{tech} [{region}]"
+                                if vom_track_key not in updated_techs_vom:
+                                    updated_techs_vom[vom_track_key] = 0
+                                updated_techs_vom[vom_track_key] += 1
+                                
                             updated_count += 1
                             tech_updated += 1
                         else:
@@ -511,24 +597,36 @@ class NexusePlugin(Plugin):
                                 missing_techs[tech] = 0
                             missing_techs[tech] += 1
 
+            # Helper to log by region
+            def log_by_region(cost_type, updated_dict):
+                ch_updates = []
+                non_ch_updates = []
+                for key, count in updated_dict.items():
+                    if "[CH]" in key:
+                        ch_updates.append(f"{key.replace(' [CH]', '')} ({count})")
+                    elif "[nonCH]" in key:
+                        non_ch_updates.append(f"{key.replace(' [nonCH]', '')} ({count})")
+                
+                if ch_updates:
+                    logging.info(f"Updated {cost_type} costs for CH: {', '.join(sorted(ch_updates))}")
+                if non_ch_updates:
+                    logging.info(f"Updated {cost_type} costs for non-CH: {', '.join(sorted(non_ch_updates))}")
+
             # Log which technologies had Investment costs updated
             if updated_techs_inv:
-                tech_list = ', '.join([
-                    f'{tech} ({count})'
-                    for tech, count in updated_techs_inv.items()
-                ])
-                logging.info(
-                    f"Updated Investment costs for technologies: {tech_list}"
-                )
+                 log_by_region("Investment", updated_techs_inv)
             
             # Log which technologies had FOM costs updated
             if updated_techs_fom:
-                tech_list = ', '.join([
-                    f'{tech} ({count})'
-                    for tech, count in updated_techs_fom.items()
-                ])
+                log_by_region("FOM", updated_techs_fom)
+            
+            # Log which technologies had VOM costs updated
+            if updated_techs_vom:
+                log_by_region("VOM", updated_techs_vom)
+            
+            if skipped_non_ch_count > 0:
                 logging.info(
-                    f"Updated FOM costs for technologies: {tech_list}"
+                    f"Skipped {skipped_non_ch_count} non-CH generator configurations"
                 )
             
             logging.info(f"Updated {updated_count} generator configurations")
@@ -557,6 +655,12 @@ class Gendata(SQLModel, table=True):
     meanErrorForecast24h: float | None = Field(default=None)
     sigmaErrorForecast24h: float | None = Field(default=None)
     Lifetime: float | None = Field(default=None)
+
+class Busdata(SQLModel, table=True):
+    __table_args__ = {"extend_existing": True}
+    idBus: int = Field(primary_key=True, description="primary identifier for buses")
+    SwissgridNodeCode: str | None = Field(default=None, max_length=100, description="Swissgrid node code")
+    Country: str | None = Field(default=None, max_length=45, description="country code")
 
 class GenConfiguration(SQLModel, table=True):
     __table_args__ = {"extend_existing": True}

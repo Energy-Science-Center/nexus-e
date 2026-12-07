@@ -7,13 +7,24 @@ import re
 
 from ..results_context import get_years_simulated_by_centiv
 
-year_dic = {
-    2018: 1,
-    2020: 2,
-    2030: 3,
-    2040: 4,
-    2050: 5
-}
+DETAILED_COUNTRIES = ['CH', 'DE', 'AT', 'FR', 'IT']
+FOREIGN_DETAILED_COUNTRIES = [c for c in DETAILED_COUNTRIES if c != 'CH']
+
+
+def get_plot_group_columns() -> list[str]:
+    """Return the full, deduplicated list of PlotGroups defined in Generator_List.xlsx."""
+    generators = read_generator_file()
+    return sorted(generators["PlotGroup"].dropna().unique().tolist())
+
+
+def get_year_dic(host, database, user, password) -> dict[int, int]:
+    """Return {Year: idAnnualTargetsConfig}, queried from swiss_annual_targets_configinfo."""
+    conn = pymysql.connect(host=host, database=database, user=user, password=password)
+    cursor = conn.cursor()
+    cursor.execute(f'SELECT idAnnualTargetsConfig, Year FROM {database}.swiss_annual_targets_configinfo')
+    results = cursor.fetchall()
+    conn.close()
+    return {int(year): int(id_config) for id_config, year in results}
 
 
 def create_dir(dir):
@@ -64,6 +75,24 @@ def read_generator_file():
             )
         generators.set_index('Technology', inplace=True)
         return generators
+
+
+class PlotGroupMonthlyRow(pd.DataFrame):
+    """DataFrame with forced pre-defined columns for one Country-Year-Month PlotGroup record."""
+    _custom_columns: list[str] = ["Country", "Year", "Month"] + get_plot_group_columns()
+
+    def __init__(self, *args, **kwargs):
+        kwargs["columns"] = self._custom_columns
+        super().__init__(*args, **kwargs)
+
+
+class PlotGroupAnnualRow(pd.DataFrame):
+    """DataFrame with forced pre-defined columns for one Country-Year PlotGroup record."""
+    _custom_columns: list[str] = ["Country", "Year"] + get_plot_group_columns()
+
+    def __init__(self, *args, **kwargs):
+        kwargs["columns"] = self._custom_columns
+        super().__init__(*args, **kwargs)
 
 def group_n_rename(input_table, transposed=False, index_name=None, add_columns=None):
         # groups certain technologies according to Generator_list
@@ -165,7 +194,7 @@ def filter_by_country_and_format(data, country, group_techs=True):
             data = set_unit_names_as_column_names(data)
         return data
 
-def get_country_data(data, Data_buses, countries=['CH', 'DE', 'AT', 'FR', 'IT']):
+def get_country_data(data, Data_buses, countries=DETAILED_COUNTRIES):
         # data calculation for CH and neighbouring countries (adjust argument countries to include more countries)
         data = data.transpose()
         
@@ -524,7 +553,7 @@ class Generation:
                 df_lsi = df_lsi.astype(float)
 
                 # get columns of each country
-                countries = ['CH', 'DE', 'AT', 'IT', 'FR']
+                countries = DETAILED_COUNTRIES
                 lsi_countrydic = {}
                 for count in countries:
                     lsi_countrydic[count] = []
@@ -657,7 +686,7 @@ class Generation:
             }
 
             # loop to extract data from all neighbouring countries
-            for country in ['DE', 'AT', 'IT', 'FR']:
+            for country in FOREIGN_DETAILED_COUNTRIES:
                 # read CentIV results
                 gen_filepath = os.path.join(CentIvDirectory, f"GenerationPerGenType_hourly_{country}_LP.csv")
                 centiv_gen = pd.read_csv(gen_filepath, low_memory=False)
@@ -730,7 +759,7 @@ class Generation:
         # write annual generation values to file
         for model in annual_gen_dfs:
             # generation for CentIV and FlexEco
-            for country in ['DE', 'AT', 'IT', 'FR']:
+            for country in FOREIGN_DETAILED_COUNTRIES:
                 if not (country == 'CH' and model == 'c'):
                     # annual generation per generator type
                     # rename index

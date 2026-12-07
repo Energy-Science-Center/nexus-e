@@ -88,6 +88,9 @@ from .legacy import power_flow_map as postprocess_power_flow_map
 from .legacy import revenue_profit as postprocess_revenue_profit
 from .legacy import Storage as postprocess_storage
 from .legacy import system_costs as postprocess_system_costs
+from .legacy import eu_postprocess as postprocess_eu
+
+from .simulation_results import SimulationResults
 
 class CentivPostprocess():
 
@@ -99,6 +102,7 @@ class CentivPostprocess():
         input_user: str,
         input_password: str,
         single_electric_node: bool,
+        simulation_results: SimulationResults
     ):
         self.__results_path = results_path
         self.__input_data_name = input_data_name
@@ -106,6 +110,7 @@ class CentivPostprocess():
         self.__input_user = input_user
         self.__input_password = input_password
         self.__single_electric_node = single_electric_node
+        self.__simulation_results = simulation_results
 
 
     def run(self):
@@ -201,6 +206,16 @@ class CentivPostprocess():
                 host=self.__input_host,
                 user=self.__input_user,
                 password=self.__input_password
+            )
+            logging.info("DONE")
+
+            logging.info("Executing EU postprocess")
+            postprocess_eu.main(
+                simulation_results=self.__simulation_results,
+                database=self.__input_data_name,
+                host=self.__input_host,
+                user=self.__input_user,
+                password=self.__input_password,
             )
             logging.info("DONE")
 

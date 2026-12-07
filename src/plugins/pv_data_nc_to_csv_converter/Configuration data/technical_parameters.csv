@@ -1,0 +1,10 @@
+Parameter,Value,Description
+Pmin,0,Minimum power output (MW)
+UT,0,Minimum up time (hours)
+DT,0,Minimum down time (hours)
+RU,0,Ramp rate up (MW/hr)
+RD,0,Ramp rate down (MW/hr)
+RU_start,0,Ramp rate up startup (MW/hr)
+RD_shutd,0,Ramp rate down shutdown (MW/hr)
+Tini,0,Initial up/down time at T0 (hr)
+Pini,0,Initial power generation at T0 (MW)

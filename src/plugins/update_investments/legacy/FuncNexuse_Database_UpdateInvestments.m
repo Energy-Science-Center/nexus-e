@@ -327,9 +327,11 @@ function [ ] = FuncNexuse_Database_UpdateInvestments(wkspace,conn,CentIvToMySQL)
         % reorder the Pmax to match CentIvToMySQL
         %GensInv_disp_Pmax = GensInv_disp_Pmax(order_inv_disp);
         
+        CAPACITY_TOLERANCE_MW = 0.1;  % 100 kW minimum meaningful capacity
         % identify all disp that are NOT fully built
         idx_disp_partially = true(sum(idx_disp),1);     % initialize all as partially built
-        idx_disp_partially(GensInv_disp_Pmax==CentIvToMySQL.Pmax(idx_disp) & GensInv_disp_Pmin==CentIvToMySQL.Pmin(idx_disp)) = false;   % change for any that are fully built, must check both Pmax and Pmin since DAC only has Pmin
+        pmax_diff_disp = abs(GensInv_disp_Pmax - CentIvToMySQL.Pmax(idx_disp));
+        idx_disp_partially(pmax_diff_disp < CAPACITY_TOLERANCE_MW & GensInv_disp_Pmin==CentIvToMySQL.Pmin(idx_disp)) = false;   % change for any that are fully built, must check both Pmax and Pmin since DAC only has Pmin
         % identify all disp that ARE fully built
         idx_disp_fully = ~idx_disp_partially;
         
@@ -396,7 +398,9 @@ function [ ] = FuncNexuse_Database_UpdateInvestments(wkspace,conn,CentIvToMySQL)
             ztemp = GenData_new_disp_fully{:,vars};
             ztemp(cellfun(@(ztemp) any(isnan(ztemp(:))), ztemp)) = java.lang.String('');
             GenData_new_disp_fully{:,vars} = ztemp; clear ztemp;
-            
+            % replace NaN in cascade vars with BLANKS (only if columns exist)
+            GenData_new_disp_fully = ReplaceCascadeNaNsWithBlanks(GenData_new_disp_fully);
+
             % get the column names of the GenData table, needed to use
             % datainsert to put new data back into MySQL
             colNames = GenData_new_disp_fully.Properties.VariableNames;
@@ -550,7 +554,9 @@ function [ ] = FuncNexuse_Database_UpdateInvestments(wkspace,conn,CentIvToMySQL)
             ztemp = GenData_new_disp_partially{:,vars};
             ztemp(cellfun(@(ztemp) any(isnan(ztemp(:))), ztemp)) = java.lang.String('');
             GenData_new_disp_partially{:,vars} = ztemp; clear ztemp;
-            
+            % replace NaN in cascade vars with BLANKS (only if columns exist)
+            GenData_new_disp_partially = ReplaceCascadeNaNsWithBlanks(GenData_new_disp_partially);
+
             % get the column names of the GenData table, needed to use
             % datainsert to put new data back into MySQL
             colNames = GenData_new_disp_partially.Properties.VariableNames;
@@ -576,82 +582,7 @@ function [ ] = FuncNexuse_Database_UpdateInvestments(wkspace,conn,CentIvToMySQL)
             Pmax_orig_disp = GensInv_disp_Pmax(idx_disp_partially);
             Pmax_inv_disp = Pinv_disp(idx_disp_partially);
             Pmax_cd_disp = Pmax_orig_disp - Pmax_inv_disp;
-            
-            % Check for units misidentified as partially built (remaining capacity < tolerance)
-            % These should be reclassified as fully built to avoid creating 0 MW candidate units
-            CAPACITY_TOLERANCE_MW = 0.1;  % 100 kW minimum meaningful capacity
-            actually_fully_built_mask = abs(Pmax_cd_disp) < CAPACITY_TOLERANCE_MW;
-            
-            if any(actually_fully_built_mask)
-                fprintf('INFO: Reclassifying %d dispatchable generators from partially built to fully built (remaining capacity < %.2f MW)\n', sum(actually_fully_built_mask), CAPACITY_TOLERANCE_MW);
-                
-                % Move these units from partially built to fully built category
-                genNames_disp_reclassified = genNames_disp_partially(actually_fully_built_mask);
-                Pmax_disp_reclassified = Pmax_orig_disp(actually_fully_built_mask);
-                
-                % Process reclassified units as fully built
-                if ~isempty(genNames_disp_reclassified)
-                    % Adjust the name of the built generator (change from Cd to Inv)
-                    Str_beg_recl = extractBefore(genNames_disp_reclassified,"Cd");
-                    Str_end_recl = extractAfter(genNames_disp_reclassified,"Cd");
-                    Str_name_recl = strcat(Str_beg_recl,'Inv',Str_end_recl);
-                    
-                    % Get gendata for reclassified gens and create new invested entries
-                    GenData = fetch(conn,['SELECT * FROM gendata']);
-                    idGen_last = max(GenData.idGen);
-                    idGen_new_recl = (idGen_last+1:idGen_last+length(genNames_disp_reclassified))';
-                    
-                    for ig = 1:length(genNames_disp_reclassified)
-                        GenData_new_disp_reclassified(ig,:) = GenData( find(cell2mat(cellfun(@(x) ismember(x, genNames_disp_reclassified(ig)), GenData.GenName, 'UniformOutput', 0)),1,'first'),: );
-                    end
-                    GenData_new_disp_reclassified.idGen = idGen_new_recl;
-                    GenData_new_disp_reclassified.StartYr = repmat(Year,[length(idGen_new_recl),1]);
-                    GenData_new_disp_reclassified.EndYr = repmat(2100,[length(idGen_new_recl),1]);
-                    GenData_new_disp_reclassified.GenName = Str_name_recl;
-                    
-                    % Replace NaN in eta_dis,eta_ch with BLANKS
-                    vars_recl = {'eta_dis','eta_ch'};
-                    GenData_new_disp_reclassified.eta_dis = num2cell(GenData_new_disp_reclassified.eta_dis);
-                    GenData_new_disp_reclassified.eta_ch = num2cell(GenData_new_disp_reclassified.eta_ch);
-                    ztemp_recl = GenData_new_disp_reclassified{:,vars_recl};
-                    ztemp_recl(cellfun(@(ztemp_recl) any(isnan(ztemp_recl(:))), ztemp_recl)) = java.lang.String('');
-                    GenData_new_disp_reclassified{:,vars_recl} = ztemp_recl; clear ztemp_recl;
-                    
-                    colNames_recl = GenData_new_disp_reclassified.Properties.VariableNames;
-                    datainsert(conn,'gendata',colNames_recl,GenData_new_disp_reclassified);
-                    
-                    for d1=1:length(genNames_disp_reclassified)
-                        disp(['    Reclassified as Fully Built in gendata: idGen = ',num2str(GenData_new_disp_reclassified.idGen(d1)),', Pmax = ',num2str(Pmax_disp_reclassified(d1)),' MW, ',GenData_new_disp_reclassified.GenName{d1}])
-                    end
-                    
-                    % Update genconfiguration for reclassified units
-                    tablename_recl = 'genconfiguration';
-                    colnames_recl = {'idGen','GenName','CandidateUnit'};
-                    
-                    for c1=1:length(ToUpdate_GenConfigs)
-                        for g1=1:length(genNames_disp_reclassified)
-                            newdata_recl = {idGen_new_recl(g1),Str_name_recl{g1},0};
-                            whereclause_recl = {strcat('WHERE (idGenConfig = "',num2str(ToUpdate_GenConfigs(c1)),'") and (GenName = "',genNames_disp_reclassified{g1},'")')};
-                            update(conn,tablename_recl,colnames_recl,newdata_recl,whereclause_recl)
-                            
-                            if c1==1
-                                disp(['    Reclassified as Fully Built in genconfigs: idGen = ',num2str(idGen_new_recl(g1)),', Pmax = ',num2str(Pmax_disp_reclassified(g1)),' MW, ',Str_name_recl{g1}])
-                            end
-                        end
-                    end
-                end
-                
-                % Remove reclassified units from partially built processing
-                genNames_disp_partially = genNames_disp_partially(~actually_fully_built_mask);
-                Pmax_orig_disp = Pmax_orig_disp(~actually_fully_built_mask);
-                Pmax_inv_disp = Pmax_inv_disp(~actually_fully_built_mask);
-                Pmax_cd_disp = Pmax_cd_disp(~actually_fully_built_mask);
-            end
-            
-            % Continue only if there are still truly partially built units
-            if isempty(genNames_disp_partially)
-                disp('    All partially built dispatchable units were reclassified as fully built')
-            else
+
             % FOR other parameters: Pmin, Emax, Emin...
             % OPTION 1: calculate the Pmin_inv and Pmin_cd (for any newly built
             % storages)
@@ -715,26 +646,7 @@ function [ ] = FuncNexuse_Database_UpdateInvestments(wkspace,conn,CentIvToMySQL)
             % remove any genconfigs I shouldn't be updating
             GenConfigurationData_toupdate(~ismember(GenConfigurationData_toupdate.idGenConfig,ToUpdate_GenConfigs),:)=[];
 
-            % Step C1: edit main data for Inv portion
-            %>>>>>>>>>>>><<<<<<<<<<<<<<
-            % modify the idGen, GenName, CandidateUnit, Pmax, and Pmin for 
-            % all the genconfigs I need to update
-            % Note: I do need to edit Pmin, Emax, and Emin because BESS as
-            % candidate units
-            GenConfigurationData_new_disp_partially = GenConfigurationData_toupdate;
-            GenConfigurationData_new_disp_partially.idGen = repmat( GenData_new_disp_partially.idGen(idx_disp_partially_inv),length(ToUpdate_GenConfigs),1 );
-            GenConfigurationData_new_disp_partially.GenName = repmat( GenData_new_disp_partially.GenName(idx_disp_partially_inv),length(ToUpdate_GenConfigs),1 );
-            GenConfigurationData_new_disp_partially.CandidateUnit = repmat( zeros(length(genNames_disp_partially),1),length(ToUpdate_GenConfigs),1 );
-            GenConfigurationData_new_disp_partially.Pmax = repmat( Pmax_inv_disp,length(ToUpdate_GenConfigs),1 );
-            GenConfigurationData_new_disp_partially.Pmin = repmat( Pmin_inv_disp2,length(ToUpdate_GenConfigs),1 );
-            GenConfigurationData_new_disp_partially.Emax = repmat( Emax_inv_disp2,length(ToUpdate_GenConfigs),1 );
-            GenConfigurationData_new_disp_partially.Emin = repmat( Emin_inv_disp2,length(ToUpdate_GenConfigs),1 );
-            
-            % get the correct InvestCost to set for these built gens based
-            % on the year it was built (get InvCost for current
-            % idGenConfig, and repeat for all GenConfigs that need to be 
-            % updated)
-            GenConfigurationData_new_disp_partially.InvCost = repmat( GenConfigurationData_toupdate.InvCost(find(GenConfigurationData_toupdate.idGenConfig == idGenConfig)) ,length(ToUpdate_GenConfigs),1 );
+            % Step C1: (Inv table built row-by-row in Step C3 to avoid row-order mismatch)
             %>>>>>>>>>>>><<<<<<<<<<<<<<
             
             % Step C2: calculate and create a new profile for the Inv and
@@ -860,11 +772,7 @@ function [ ] = FuncNexuse_Database_UpdateInvestments(wkspace,conn,CentIvToMySQL)
                         disp(['    Added Partial Candidate   to profiledata: idProfile = ',num2str(ProfileData_new_cand.idProfile(d1)),', Pblt/Pmax ratio = ',num2str(Pmax_cd_disp(d1)/Pmax_orig_disp(d1)), ', Pbuilt = ',num2str(Pmax_cd_disp(d1)), ' MW out of Pmax = ',num2str(Pmax_orig_disp(d1)),' MW, ',genNames_disp_partially_editprofiles_cand{d1}])
                     end
                     
-                    % modify the idProfile associated with only the Inv
-                    % portion gen for all the genconfigs I need to update
-                    for d1=1:length(disp_partially_editprofiles_idProfile)
-                        GenConfigurationData_new_disp_partially.idProfile( find(strcmp(GenConfigurationData_new_disp_partially.GenName,genNames_disp_partially_editprofiles_inv{d1,1})) ) = ProfileData_new_inv.idProfile(d1);
-                    end
+                    % (idProfile for Inv portion applied per-generator in Step C3 loop below)
                     
                 else
                     % no edits to profiles needed, none of the profiles is in
@@ -876,21 +784,63 @@ function [ ] = FuncNexuse_Database_UpdateInvestments(wkspace,conn,CentIvToMySQL)
                 % use a profile
             end
             %>>>>>>>>>>>><<<<<<<<<<<<<<
-            
-            % Step C3: remove NaNs and insert new entries for Inv portion 
-            % to genconfigurations
+
+            % Step C3: build Inv portion rows explicitly and insert to genconfiguration
             %>>>>>>>>>>>><<<<<<<<<<<<<<
-            
-            % replace NaN in Emin,Emax,E_ini,HedgeRatio with BLANKS
-            vars = {'idProfile','Emin','Emax','E_ini','HedgeRatio'};
+
+            % Build each Inv row by looking up the correct candidate row for
+            % that specific generator and genconfig. Fields not explicitly
+            % overridden (VOM_Cost, FOM_Cost, TotVarCost, FuelType, HedgeRatio,
+            % CO2Type, etc.) are correctly inherited from the candidate row.
+            % This avoids the row-order mismatch that occurs with repmat when
+            % multiple generators are partially built simultaneously.
+
+            % pre-compute build-year InvCost for each gen (locked to idGenConfig)
+            InvCost_buildyear_inv = zeros(length(genNames_disp_partially), 1);
+            for g1 = 1:length(genNames_disp_partially)
+                build_year_mask = strcmp(GenConfigurationData_toupdate.GenName, genNames_disp_partially{g1}) & ...
+                                  (GenConfigurationData_toupdate.idGenConfig == idGenConfig);
+                InvCost_buildyear_inv(g1) = GenConfigurationData_toupdate.InvCost(build_year_mask);
+            end
+
+            % build the table row-by-row
+            GenConfigurationData_new_disp_partially = GenConfigurationData_toupdate([], :);
+            for c1 = 1:length(ToUpdate_GenConfigs)
+                for g1 = 1:length(genNames_disp_partially)
+                    row_mask = strcmp(GenConfigurationData_toupdate.GenName, genNames_disp_partially{g1}) & ...
+                               (GenConfigurationData_toupdate.idGenConfig == ToUpdate_GenConfigs(c1));
+                    inv_row = GenConfigurationData_toupdate(row_mask, :);
+                    assert(height(inv_row) == 1, 'FuncNexuse:RowMismatch', ...
+                        'Expected exactly 1 candidate row for GenName=%s, idGenConfig=%d, found %d', ...
+                        genNames_disp_partially{g1}, ToUpdate_GenConfigs(c1), height(inv_row));
+                    inv_row.idGen         = idGen_new_disp_partially_inv(g1);
+                    inv_row.GenName       = Str_name_Inv(g1);
+                    inv_row.CandidateUnit = 0;
+                    inv_row.Pmax          = Pmax_inv_disp(g1);
+                    inv_row.Pmin          = Pmin_inv_disp2(g1);
+                    inv_row.Emax          = Emax_inv_disp2(g1);
+                    inv_row.Emin          = Emin_inv_disp2(g1);
+                    inv_row.InvCost       = InvCost_buildyear_inv(g1);
+                    inv_row.idProfile     = disp_partially_idProfile_new_inv(g1);
+                    % E_ini inherited from candidate row (correct for storage; NaN for gas)
+                    GenConfigurationData_new_disp_partially = [GenConfigurationData_new_disp_partially; inv_row];
+                end
+            end
+
+            % replace NaN in Emin,Emax,E_ini,HedgeRatio,InvCost_Charge with BLANKS
+            vars = {'idProfile','Emin','Emax','E_ini','HedgeRatio','InvCost_Charge'};
+
             GenConfigurationData_new_disp_partially.idProfile = num2cell(GenConfigurationData_new_disp_partially.idProfile);  	% for some reason I needed to convert these columns to cell arrays of double instead of just double
             GenConfigurationData_new_disp_partially.Emin = num2cell(GenConfigurationData_new_disp_partially.Emin);            	% for some reason I needed to convert these columns to cell arrays of double instead of just double
             GenConfigurationData_new_disp_partially.Emax = num2cell(GenConfigurationData_new_disp_partially.Emax);            	% for some reason I needed to convert these columns to cell arrays of double instead of just double
-            GenConfigurationData_new_disp_partially.E_ini = num2cell(GenConfigurationData_new_disp_partially.E_ini);          	% for some reason I needed to convert these columns to cell arrays of double instead of just double
+            GenConfigurationData_new_disp_partially.E_ini  = num2cell(GenConfigurationData_new_disp_partially.E_ini);           	% only convert if not already cell; fetch returns cell if any row has NULL, and num2cell on a cell double-wraps it breaking datainsert
             GenConfigurationData_new_disp_partially.HedgeRatio = num2cell(GenConfigurationData_new_disp_partially.HedgeRatio);	% for some reason I needed to convert these columns to cell arrays of double instead of just double
+            GenConfigurationData_new_disp_partially.InvCost_Charge = num2cell(GenConfigurationData_new_disp_partially.InvCost_Charge);	% for some reason I needed to convert these columns to cell arrays of double instead of just double
             ztemp = GenConfigurationData_new_disp_partially{:,vars};
             ztemp(cellfun(@(ztemp) any(isnan(ztemp(:))), ztemp)) = java.lang.String('');
             GenConfigurationData_new_disp_partially{:,vars} = ztemp; clear ztemp;
+            % replace NaN in cascade vars with BLANKS (only if columns exist)
+            GenConfigurationData_new_disp_partially = ReplaceCascadeNaNsWithBlanks(GenConfigurationData_new_disp_partially);
             
             % push new generator (invested) data to add to the 
             % genconfiguration MySQl table (push all configurations at
@@ -1024,7 +974,6 @@ function [ ] = FuncNexuse_Database_UpdateInvestments(wkspace,conn,CentIvToMySQL)
             %--------------------------------------------------------------
             
             
-            end  % end of: if isempty(genNames_disp_partially)
         else
             % no updates needed to Dispatchable PARTIALLY built generators
             disp(['    none'])
@@ -1132,7 +1081,9 @@ function [ ] = FuncNexuse_Database_UpdateInvestments(wkspace,conn,CentIvToMySQL)
             ztemp = GenData_new_nondisp_fully{:,vars};
             ztemp(cellfun(@(ztemp) any(isnan(ztemp(:))), ztemp)) = java.lang.String('');
             GenData_new_nondisp_fully{:,vars} = ztemp; clear ztemp;
-            
+            % replace NaN in cascade vars with BLANKS (only if columns exist)
+            GenData_new_nondisp_fully = ReplaceCascadeNaNsWithBlanks(GenData_new_nondisp_fully);
+
             % get the column names of the GenData table, needed to use
             % datainsert to put new data back into MySQL
             colNames = GenData_new_nondisp_fully.Properties.VariableNames;
@@ -1284,7 +1235,9 @@ function [ ] = FuncNexuse_Database_UpdateInvestments(wkspace,conn,CentIvToMySQL)
             ztemp = GenData_new_nondisp_partially{:,vars};
             ztemp(cellfun(@(ztemp) any(isnan(ztemp(:))), ztemp)) = java.lang.String('');
             GenData_new_nondisp_partially{:,vars} = ztemp; clear ztemp;
-            
+            % replace NaN in cascade vars with BLANKS (only if columns exist)
+            GenData_new_nondisp_partially = ReplaceCascadeNaNsWithBlanks(GenData_new_nondisp_partially);
+
             % get the column names of the GenData table, needed to use
             % datainsert to put new data back into MySQL
             colNames = GenData_new_nondisp_partially.Properties.VariableNames;
@@ -1303,83 +1256,9 @@ function [ ] = FuncNexuse_Database_UpdateInvestments(wkspace,conn,CentIvToMySQL)
             Pmax_cd_nondisp = GensInv_nondisp_Pmax(idx_nondisp_partially) - Pmax_inv_nondisp;
             Pmax_orig_nondisp = GensInv_nondisp_Pmax(idx_nondisp_partially);
             
-            % Check for units misidentified as partially built (remaining capacity < tolerance)
-            % These should be reclassified as fully built to avoid creating 0 MW candidate units
-            actually_fully_built_mask_nondisp = abs(Pmax_cd_nondisp) < CAPACITY_TOLERANCE_MW;
-            
-            if any(actually_fully_built_mask_nondisp)
-                fprintf('INFO: Reclassifying %d non-dispatchable generators from partially built to fully built (remaining capacity < %.2f MW)\n', sum(actually_fully_built_mask_nondisp), CAPACITY_TOLERANCE_MW);
-                
-                % Move these units from partially built to fully built category
-                genNames_nondisp_reclassified = genNames_nondisp_partially(actually_fully_built_mask_nondisp);
-                Pmax_nondisp_reclassified = Pmax_orig_nondisp(actually_fully_built_mask_nondisp);
-                
-                % Process reclassified units as fully built
-                if ~isempty(genNames_nondisp_reclassified)
-                    % Adjust the name of the built generator (change from Cd to Inv)
-                    Str_beg_recl_nd = extractBefore(genNames_nondisp_reclassified,"Cd");
-                    Str_end_recl_nd = extractAfter(genNames_nondisp_reclassified,"Cd");
-                    Str_name_recl_nd = strcat(Str_beg_recl_nd,'Inv',Str_end_recl_nd);
-                    
-                    % Get gendata for reclassified gens and create new invested entries
-                    GenData = fetch(conn,['SELECT * FROM gendata']);
-                    idGen_last = max(GenData.idGen);
-                    idGen_new_recl_nd = (idGen_last+1:idGen_last+length(genNames_nondisp_reclassified))';
-                    
-                    for ig = 1:length(genNames_nondisp_reclassified)
-                        GenData_new_nondisp_reclassified(ig,:) = GenData( find(cell2mat(cellfun(@(x) ismember(x, genNames_nondisp_reclassified(ig)), GenData.GenName, 'UniformOutput', 0)),1,'first'),: );
-                    end
-                    GenData_new_nondisp_reclassified.idGen = idGen_new_recl_nd;
-                    GenData_new_nondisp_reclassified.StartYr = repmat(Year,[length(idGen_new_recl_nd),1]);
-                    GenData_new_nondisp_reclassified.EndYr = repmat(2100,[length(idGen_new_recl_nd),1]);
-                    GenData_new_nondisp_reclassified.GenName = Str_name_recl_nd;
-                    
-                    % Replace NaN in eta_dis,eta_ch with BLANKS
-                    vars_recl_nd = {'eta_dis','eta_ch'};
-                    GenData_new_nondisp_reclassified.eta_dis = num2cell(GenData_new_nondisp_reclassified.eta_dis);
-                    GenData_new_nondisp_reclassified.eta_ch = num2cell(GenData_new_nondisp_reclassified.eta_ch);
-                    ztemp_recl_nd = GenData_new_nondisp_reclassified{:,vars_recl_nd};
-                    ztemp_recl_nd(cellfun(@(ztemp_recl_nd) any(isnan(ztemp_recl_nd(:))), ztemp_recl_nd)) = java.lang.String('');
-                    GenData_new_nondisp_reclassified{:,vars_recl_nd} = ztemp_recl_nd; clear ztemp_recl_nd;
-                    
-                    colNames_recl_nd = GenData_new_nondisp_reclassified.Properties.VariableNames;
-                    datainsert(conn,'gendata',colNames_recl_nd,GenData_new_nondisp_reclassified);
-                    
-                    for d1=1:length(genNames_nondisp_reclassified)
-                        disp(['    Reclassified as Fully Built in gendata: idGen = ',num2str(GenData_new_nondisp_reclassified.idGen(d1)),', Pmax = ',num2str(Pmax_nondisp_reclassified(d1)),' MW, ',GenData_new_nondisp_reclassified.GenName{d1}])
-                    end
-                    
-                    % Update genconfiguration for reclassified units
-                    tablename_recl_nd = 'genconfiguration';
-                    colnames_recl_nd = {'idGen','GenName','CandidateUnit'};
-                    
-                    for c1=1:length(ToUpdate_GenConfigs)
-                        for g1=1:length(genNames_nondisp_reclassified)
-                            newdata_recl_nd = {idGen_new_recl_nd(g1),Str_name_recl_nd{g1},0};
-                            whereclause_recl_nd = {strcat('WHERE (idGenConfig = "',num2str(ToUpdate_GenConfigs(c1)),'") and (GenName = "',genNames_nondisp_reclassified{g1},'")')};
-                            update(conn,tablename_recl_nd,colnames_recl_nd,newdata_recl_nd,whereclause_recl_nd)
-                            
-                            if c1==1
-                                disp(['    Reclassified as Fully Built in genconfigs: idGen = ',num2str(idGen_new_recl_nd(g1)),', Pmax = ',num2str(Pmax_nondisp_reclassified(g1)),' MW, ',Str_name_recl_nd{g1}])
-                            end
-                        end
-                    end
-                end
-                
-                % Remove reclassified units from partially built processing
-                genNames_nondisp_partially = genNames_nondisp_partially(~actually_fully_built_mask_nondisp);
-                Pmax_orig_nondisp = Pmax_orig_nondisp(~actually_fully_built_mask_nondisp);
-                Pmax_inv_nondisp = Pmax_inv_nondisp(~actually_fully_built_mask_nondisp);
-                Pmax_cd_nondisp = Pmax_cd_nondisp(~actually_fully_built_mask_nondisp);
-            end
-            
             % Clean any remaining floating-point artifacts
             Pmax_cd_nondisp(abs(Pmax_cd_nondisp) < CAPACITY_TOLERANCE_MW) = 0;
-            
-            % Continue only if there are still truly partially built units
-            if isempty(genNames_nondisp_partially)
-                disp('    All partially built non-dispatchable units were reclassified as fully built')
-            else
+
             % FOR other parameters: Pmin, Emax, Emin...
             % OPTION 1: calculate the Pmin_inv and Pmin_cd (for any newly built
             % storages)
@@ -1449,27 +1328,45 @@ function [ ] = FuncNexuse_Database_UpdateInvestments(wkspace,conn,CentIvToMySQL)
             % remove any genconfigs I shouldn't be updating
             GenConfigurationData_toupdate(~ismember(GenConfigurationData_toupdate.idGenConfig,ToUpdate_GenConfigs),:)=[];
             
-            % Step C1: edit main data for Inv portion
+            % Step C1: build Inv portion rows explicitly and insert to genconfiguration
             %>>>>>>>>>>>><<<<<<<<<<<<<<
-            % modify the idGen, GenName, CandidateUnit, Pmax, and Pmin for 
-            % all the genconfigs I need to update
+            % Look up each generator's own candidate row by GenName+idGenConfig,
+            % then override the changed fields; other fields carry over.
             % Note: I edit Pmin just incase but should generally be =0
             % Note: I also edit Emax, Emin in case such units are
             % defined in the future
-            GenConfigurationData_new_nondisp_partially = GenConfigurationData_toupdate;
-            GenConfigurationData_new_nondisp_partially.idGen = repmat( GenData_new_nondisp_partially.idGen(idx_nondisp_partially_inv),length(ToUpdate_GenConfigs),1 );
-            GenConfigurationData_new_nondisp_partially.GenName = repmat( GenData_new_nondisp_partially.GenName(idx_nondisp_partially_inv),length(ToUpdate_GenConfigs),1 );
-            GenConfigurationData_new_nondisp_partially.CandidateUnit = repmat( zeros(length(genNames_nondisp_partially),1),length(ToUpdate_GenConfigs),1 );
-            GenConfigurationData_new_nondisp_partially.Pmax = repmat( Pmax_inv_nondisp,length(ToUpdate_GenConfigs),1 );
-            GenConfigurationData_new_nondisp_partially.Pmin = repmat( Pmin_inv_nondisp2,length(ToUpdate_GenConfigs),1 );
-            GenConfigurationData_new_nondisp_partially.Emax = repmat( Emax_inv_nondisp2,length(ToUpdate_GenConfigs),1 );
-            GenConfigurationData_new_nondisp_partially.Emin = repmat( Emin_inv_nondisp2,length(ToUpdate_GenConfigs),1 );
-            
-            % get the correct InvestCost to set for these built gens based
-            % on the year it was built (get InvCost for current
-            % idGenConfig, and repeat for all GenConfigs that need to be 
-            % updated)
-            GenConfigurationData_new_nondisp_partially.InvCost = repmat( GenConfigurationData_toupdate.InvCost(find(GenConfigurationData_toupdate.idGenConfig == idGenConfig)) ,length(ToUpdate_GenConfigs),1 );
+            % idProfile is patched below in Step C2, matched by GenName.
+
+            % pre-compute build-year InvCost for each gen (locked to idGenConfig)
+            InvCost_buildyear_inv = zeros(length(genNames_nondisp_partially), 1);
+            for g1 = 1:length(genNames_nondisp_partially)
+                build_year_mask = strcmp(GenConfigurationData_toupdate.GenName, genNames_nondisp_partially{g1}) & ...
+                                  (GenConfigurationData_toupdate.idGenConfig == idGenConfig);
+                InvCost_buildyear_inv(g1) = GenConfigurationData_toupdate.InvCost(build_year_mask);
+            end
+
+            % build the table row-by-row
+            GenConfigurationData_new_nondisp_partially = GenConfigurationData_toupdate([], :);
+            for c1 = 1:length(ToUpdate_GenConfigs)
+                for g1 = 1:length(genNames_nondisp_partially)
+                    row_mask = strcmp(GenConfigurationData_toupdate.GenName, genNames_nondisp_partially{g1}) & ...
+                               (GenConfigurationData_toupdate.idGenConfig == ToUpdate_GenConfigs(c1));
+                    inv_row = GenConfigurationData_toupdate(row_mask, :);
+                    assert(height(inv_row) == 1, 'FuncNexuse:RowMismatch', ...
+                        'Expected exactly 1 candidate row for GenName=%s, idGenConfig=%d, found %d', ...
+                        genNames_nondisp_partially{g1}, ToUpdate_GenConfigs(c1), height(inv_row));
+                    inv_row.idGen         = idGen_new_nondisp_partially_inv(g1);
+                    inv_row.GenName       = Str_name_Inv(g1);
+                    inv_row.CandidateUnit = 0;
+                    inv_row.Pmax          = Pmax_inv_nondisp(g1);
+                    inv_row.Pmin          = Pmin_inv_nondisp2(g1);
+                    inv_row.Emax          = Emax_inv_nondisp2(g1);
+                    inv_row.Emin          = Emin_inv_nondisp2(g1);
+                    inv_row.InvCost       = InvCost_buildyear_inv(g1);
+                    % E_ini inherited from candidate row (correct for storage; NaN for gas)
+                    GenConfigurationData_new_nondisp_partially = [GenConfigurationData_new_nondisp_partially; inv_row];
+                end
+            end
             %>>>>>>>>>>>><<<<<<<<<<<<<<
             
             % Step C2: calculate and create a new profile for the Inv and
@@ -1585,21 +1482,25 @@ function [ ] = FuncNexuse_Database_UpdateInvestments(wkspace,conn,CentIvToMySQL)
                 % gens use a profile
             end
             %>>>>>>>>>>>><<<<<<<<<<<<<<
-            
-            % Step C3: remove NaNs and insert new entries for Inv portion 
+
+            % Step C3: remove NaNs and insert new entries for Inv portion
             % to genconfigurations
             %>>>>>>>>>>>><<<<<<<<<<<<<<
-            
-            % replace NaN in Emin,Emax,E_ini,HedgeRatio with BLANKS
-            vars = {'idProfile','Emin','Emax','E_ini','HedgeRatio'};
+
+            % replace NaN in Emin,Emax,E_ini,HedgeRatio,InvCost_Charge with BLANKS
+            vars = {'idProfile','Emin','Emax','E_ini','HedgeRatio','InvCost_Charge'};
+
             GenConfigurationData_new_nondisp_partially.idProfile = num2cell(GenConfigurationData_new_nondisp_partially.idProfile);  	% for some reason I needed to convert these columns to cell arrays of double instead of just double
             GenConfigurationData_new_nondisp_partially.Emin = num2cell(GenConfigurationData_new_nondisp_partially.Emin);            	% for some reason I needed to convert these columns to cell arrays of double instead of just double
             GenConfigurationData_new_nondisp_partially.Emax = num2cell(GenConfigurationData_new_nondisp_partially.Emax);            	% for some reason I needed to convert these columns to cell arrays of double instead of just double
             GenConfigurationData_new_nondisp_partially.E_ini = num2cell(GenConfigurationData_new_nondisp_partially.E_ini);          	% for some reason I needed to convert these columns to cell arrays of double instead of just double
             GenConfigurationData_new_nondisp_partially.HedgeRatio = num2cell(GenConfigurationData_new_nondisp_partially.HedgeRatio);	% for some reason I needed to convert these columns to cell arrays of double instead of just double
+            GenConfigurationData_new_nondisp_partially.InvCost_Charge = num2cell(GenConfigurationData_new_nondisp_partially.InvCost_Charge);	% for some reason I needed to convert these columns to cell arrays of double instead of just double
             ztemp = GenConfigurationData_new_nondisp_partially{:,vars};
             ztemp(cellfun(@(ztemp) any(isnan(ztemp(:))), ztemp)) = java.lang.String('');
             GenConfigurationData_new_nondisp_partially{:,vars} = ztemp; clear ztemp;
+            % replace NaN in cascade vars with BLANKS (only if columns exist)
+            GenConfigurationData_new_nondisp_partially = ReplaceCascadeNaNsWithBlanks(GenConfigurationData_new_nondisp_partially);
             
             % push new generator (invested) data to add to the 
             % genconfiguration MySQl table (push all configurations at
@@ -1734,7 +1635,6 @@ function [ ] = FuncNexuse_Database_UpdateInvestments(wkspace,conn,CentIvToMySQL)
             %--------------------------------------------------------------
             
             
-            end  % end of: if isempty(genNames_nondisp_partially)
         else
             % no updates needed to Non-Dispatchable PARTIALLY built generators
             disp(['    none'])
@@ -2153,6 +2053,22 @@ function [ ] = FuncNexuse_Database_UpdateInvestments(wkspace,conn,CentIvToMySQL)
     %conn.AutoCommit = 'on';
     
     pause = 1;
-    
+
+end
+
+function T = ReplaceCascadeNaNsWithBlanks(T)
+    % Replace NaN in the cascade hydro columns of T with blank strings, if those columns exist.
+    vars_cascade = {'WASTA','QT','QP','idResUp','idResLow','idCasc','HydroCHAgg','HydroCHCasc'};
+    vars_cascade_present = vars_cascade(ismember(vars_cascade, T.Properties.VariableNames));
+    if ~isempty(vars_cascade_present)
+        for v = vars_cascade_present
+            if isnumeric(T.(v{1}))
+                T.(v{1}) = num2cell(T.(v{1}));
+            end
+        end
+        ztemp = T{:, vars_cascade_present};
+        ztemp(cellfun(@(x) isnumeric(x) && any(isnan(x(:))), ztemp)) = java.lang.String('');
+        T{:, vars_cascade_present} = ztemp;
+    end
 end
 

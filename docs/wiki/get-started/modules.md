@@ -21,7 +21,7 @@ See [Upload a scenario](../scenarios/upload.md)
 
 ### Configuration
 
-The full list of parameters can be found in `nexus_e/core_modules/scenario_upload.py` in the `Config` class.
+The full list of parameters can be found in `src/plugins/scenario_upload.py` in the `Config` class.
 
 Injected parameters from `config.toml`:
 
@@ -119,7 +119,7 @@ Update the MySQL scenario database with investments results from a CentIv simula
 
 ### Configuration
 
-The full list of parameters can be found in `nexus_e/core_modules/update_investments.py` in the `Config` class. There are three important parameters:
+The full list of parameters can be found in `src/plugins/update_investments.py` in the `Config` class. There are three important parameters:
 
 * `startyear` \<- first simulated year **id** (see `idScenario` parameter of the CentIv modules) of the **whole** Nexus-e simulation
 * `endyear` \<- last simulated year **id** (see `idScenario` parameter of the CentIv modules) of the **whole** Nexus-e simulation

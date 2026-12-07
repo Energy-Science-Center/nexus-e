@@ -1,0 +1,5 @@
+Parameter,Value,Type
+Country,CH,str
+Type,SolarGen,str
+Resolution,1,int
+Unit,MWh,str

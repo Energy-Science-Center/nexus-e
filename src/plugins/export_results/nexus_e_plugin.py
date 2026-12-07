@@ -72,7 +72,7 @@ class NexusePlugin(Plugin):
             f"{self.settings.input_port}/"
         )
 
-    def get_default_config(self) -> dict:
+    def get_default_parameters(self) -> dict:
         """Expose the Config defaults, as the Plugin interface requires."""
         return Config().__dict__
 

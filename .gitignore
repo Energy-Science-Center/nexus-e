@@ -47,3 +47,11 @@ src/plugins/upload_res_data/pv_data/**/*.csv
 src/plugins/upload_res_data/wind_data/**/*.csv
 src/plugins/upload_res_data/alpine_PV_data/**/*.csv
 src/plugins/upload_res_data/ror_data/**/*.csv
+
+src/plugins/wind_processing/figures/*
+!src/plugins/wind_processing/figures/*_latest.png
+src/plugins/wind_processing/municipality_csv_data
+
+src/plugins/pv_climatedata_processor/
+
+src/plugins/pv_data_nc_to_csv_converter/profiles_grid_v2

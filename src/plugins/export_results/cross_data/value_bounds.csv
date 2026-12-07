@@ -1,0 +1,8 @@
+variable,minimum,maximum
+electricity_supply,0,1000
+electricity_consumption,0,1000
+installed_capacity,0,100
+electricity_supply_monthly,0,1000
+electricity_consumption_monthly,0,1000
+total_system_costs,0,150
+storage_installed_volume,0,1000

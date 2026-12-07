@@ -1,0 +1,6 @@
+input_technology,capacity_row,cross_identifier,note
+Pump-Open,Pump,phs,
+Pump-Closed,Pump,phs,
+Battery-TSO,Battery,batteries,
+Battery-DSO,Battery,batteries,
+Dam,Hydro Dam,electricity_other,"Reservoirs with natural inflow. CROSS has no reservoir identifier (dim_tech_storage stops at batteries, phs and electricity_other), so the volume is submitted as electricity_other; say so when submitting."

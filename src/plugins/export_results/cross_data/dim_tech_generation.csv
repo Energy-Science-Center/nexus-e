@@ -1,0 +1,99 @@
+id,level,parent_id,label
+curtailment,0,,Curtailment
+electrochemical,0,,Electrochemical
+fuel_cell_h2,1,electrochemical,Hydrogen fuel cell
+fuel_cell_methane,1,electrochemical,Methane fuel cell
+electrochemical_other,1,electrochemical,Other electrochemical
+imports,0,,Imports
+renewable,0,,Renewables
+geothermal_pp,1,renewable,Geothermal
+hydro,1,renewable,Hydropower
+hydro_dam,2,hydro,Hydro dams
+hydro_ror,2,hydro,Hydro RoR
+hydro_other,2,hydro,Other hydro
+wind,1,renewable,Wind
+wind_off,2,wind,Wind offshore
+wind_on,2,wind,Wind onshore
+wind_other,2,wind,Other wind
+spv,1,renewable,Solar PV
+spv_agriculture,2,spv,Agri PV
+spv_facade,2,spv,Facade PV
+spv_mountain,2,spv,Mountain PV
+spv_rooftop,2,spv,Rooftop PV
+spv_other,2,spv,Other SPV
+renewable_other,1,renewable,Other RES
+storage_elec,0,,Storage
+battery_out,1,storage_elec,Batteries
+phs_out,1,storage_elec,Pumped hydro
+storage_elec_other,1,storage_elec,Other storage
+thermal,0,,Thermal
+coal_pp,1,thermal,Coal
+coal_cc,2,coal_pp,Coal CC
+coal_cc_ccs,3,coal_cc,Coal CC with CCS
+coal_cc_woccs,3,coal_cc,Coal CC w/o CCS
+coal_cc_other,3,coal_cc,Other coal CC
+coal_chp,2,coal_pp,Coal CHP
+coal_chp_ccs,3,coal_chp,Coal CHP with CCS
+coal_chp_woccs,3,coal_chp,Coal CHP w/o CCS
+coal_chp_other,3,coal_chp,Other coal CHP
+coal_oc,2,coal_pp,Coal OC
+coal_oc_ccs,3,coal_oc,Coal OC with CCS
+coal_oc_woccs,3,coal_oc,Coal OC w/o CCS
+coal_oc_other,3,coal_oc,Other coal OC
+coal_pp_other,2,coal_pp,Other coal PP
+hydrogen_pp,1,thermal,Hydrogen
+hydrogen_cc,2,hydrogen_pp,Hydrogen CHP with CCS
+hydrogen_chp,2,hydrogen_pp,Hydrogen CHP w/o CCS
+hydrogen_pp_other,2,hydrogen_pp,Other hydrogen PP
+liquids_pp,1,thermal,Liquids
+liquids_cc,2,liquids_pp,Liquids CC
+liquids_cc_ccs,3,liquids_cc,Liquids CC w/o CCS
+liquids_cc_woccs,3,liquids_cc,Liquids CC with CCS
+liquids_cc_other,3,liquids_cc,Other liquids CC
+liquids_chp,2,liquids_pp,Liquids CHP
+liquids_chp_ccs,3,liquids_chp,Liquids CHP with CCS
+liquids_chp_woccs,3,liquids_chp,Liquids CHP w/o CCS
+liquids_chp_other,3,liquids_chp,Other liquids CHP
+liquids_oc,2,liquids_pp,Liquids OC
+liquids_oc_ccs,3,liquids_oc,Liquids OC with CCS
+liquids_oc_woccs,3,liquids_oc,Liquids OC w/o CCS
+liquids_oc_other,3,liquids_oc,Other liquids OC
+liquids_pp_other,2,liquids_pp,Other liquids PP
+methane_pp,1,thermal,Methane
+methane_cc,2,methane_pp,Methane CC
+methane_cc_ccs,3,methane_cc,Methane CC with CCS
+methane_cc_woccs,3,methane_cc,Methane CC w/o CCS
+methane_cc_other,3,methane_cc,Other methane CC
+methane_chp,2,methane_pp,Methane CHP
+methane_chp_ccs,3,methane_chp,Methane CHP with CCS
+methane_chp_woccs,3,methane_chp,Methane CHP w/o CCS
+methane_chp_other,3,methane_chp,Other methane CHP
+methane_oc,2,methane_pp,Methane OC
+methane_oc_ccs,3,methane_oc,Methane OC with CCS
+methane_oc_woccs,3,methane_oc,Methane OC w/o CCS
+methane_oc_other,3,methane_oc,Other methane OC
+methane_pp_other,2,methane_pp,Oher methane PP
+nuclear,1,thermal,Nuclear
+waste_pp,1,thermal,Waste
+waste_cc,2,waste_pp,Waste CC
+waste_cc_ccs,3,waste_cc,Waste CC with CCS
+waste_cc_woccs,3,waste_cc,Waste CC w/o CCS
+waste_cc_other,3,waste_cc,Other waste CC
+waste_chp,2,waste_pp,Waste CHP
+waste_chp_ccs,3,waste_chp,Waste CHP with CCS
+waste_chp_woccs,3,waste_chp,Waste CHP w/o CCS
+waste_chp_other,3,waste_chp,Other waste CHP
+waste_pp_other,2,waste_pp,Other waste PP
+wood_pp,1,thermal,Wood
+wood_cc,2,wood_pp,Wood CC
+wood_cc_ccs,3,wood_cc,Wood CC with CCS
+wood_cc_woccs,3,wood_cc,Wood CC w/o CCS
+wood_cc_other,3,wood_cc,Other wood CC
+wood_chp,2,wood_pp,Wood CHP
+wood_chp_ccs,3,wood_chp,Wood CHP with CCS
+wood_chp_woccs,3,wood_chp,Wood CHP w/o CCS
+wood_chp_other,3,wood_chp,Other wood CHP
+wood_pp_other,2,wood_pp,Other wood PP
+thermal_other,1,thermal,Other thermal
+vehicle_to_grid,0,,Vehicle to grid
+other,0,,Other

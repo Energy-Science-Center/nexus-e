@@ -13,6 +13,7 @@
 # Format: "database_name|playlist_name"
 # This allows running the same database multiple times with different playlists
 JOBS=(
+  "nuclear_all_eu_evflex_10k|centiv_2050_NosuportRES"
   "nuclear_all_eu_evflex_10k|centiv_2050"
   # Add more jobs as needed
   # "another_db|another_playlist"
@@ -22,7 +23,11 @@ JOBS=(
 # Adjust this to your personal repository location
 REPO_PATH="$HOME/repos/nexus-e"
 
-# 3. Email notifications (optional)
+# 3. Output folder for runs (where all run_* folders will be created)
+# Default: /cluster/scratch/$USER
+RUNS_BASEDIR="${RUNS_BASEDIR:-/cluster/scratch/$USER/YourRun}"
+
+# 4. Email notifications (optional)
 # Set your email address to receive notifications when jobs END or FAIL
 # Leave empty (EMAIL_ADDRESS="") to disable email notifications - otherwise provide your email address (your.email@example.com)
 EMAIL_ADDRESS=""

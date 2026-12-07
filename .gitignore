@@ -22,6 +22,9 @@ site
 # Gurobi debug files
 *.ilp
 
+# Git worktrees
+.worktrees/
+
 config.toml
 
 Shared/resultPostProcess/*.csv

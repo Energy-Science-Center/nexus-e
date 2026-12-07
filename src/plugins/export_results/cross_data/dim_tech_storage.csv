@@ -1,0 +1,17 @@
+id,level,parent_id,label
+electricity,0,,Electricity
+batteries,1,electricity,Battery
+phs,1,electricity,Pumped hydro
+electricity_other,1,electricity,Other electricity
+h2,0,,Hydrogen
+h2_long,1,h2,Long-term hydrogen
+h2_short,1,h2,Short-term hydrogen
+h2_other,1,h2,Other hydrogen
+liquid_fuels,0,,Liquids
+methane,0,,Methane
+thermal,0,,Thermal
+thermal_long,1,thermal,Long term thermal
+thermal_short,1,thermal,Short term thermal
+thermal_other,1,thermal,Other thermal
+waste,0,,Waste
+other,0,,Other

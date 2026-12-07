@@ -311,7 +311,7 @@ Converts all node-level NetCDF files of the folder `combined_turbines` into the 
 
 **gens.csv.** One row per generator per start year in `nexus_years` (e.g. `[2050]`). `nexus_end_years` maps each start year to its end year (e.g. `{"2050" = 2100}`), setting the generator's active period in the model. Generator metadata is populated from `gensTemplate.csv`. Node codes (AfemNodeNum, NodeCode, NodeName, etc.) are looked up from `nodeCodes_{strgrid}.xlsx` — derived automatically from `strgrid`.
 
-**Costs.** Annualised investment costs and fixed O&M costs are computed from the tables in `nexus_e/core_modules/update_inv_costs/cost_data/`, selected by `nexus_cost_scenario`, `nexus_cost_technology` and `nexus_cost_size` (empty: rows without a size). The `IC lookup` column of the template is left out, as `upload_res_data` never uploads it. A missing WACC, lifetime or CHF→EUR rate stops the run with an error.
+**Costs.** Annualised investment costs and fixed O&M costs are computed from the tables in `src/plugins/update_inv_costs/cost_data/`, selected by `nexus_cost_scenario`, `nexus_cost_technology` and `nexus_cost_size` (empty: rows without a size). The `IC lookup` column of the template is left out, as `upload_res_data` never uploads it. A missing WACC, lifetime or CHF→EUR rate stops the run with an error.
 
 The CSVs keep the column names of `gensTemplate.csv`. Before the upload, the rename tool of `upload_res_data` (`rename_all_csv_files`) converts them to the database column names.
 
@@ -433,7 +433,7 @@ All inputs lie below `path_to_data` of the playlist; the data folder is not part
 | Landscape types | `landscape_types_wind_turbines/.../landscape_types_50m_grid.tif` (`landscape_types_tif_path`) | Turbine zone (1 to 3) per 50 m cell | not documented yet | step 5 | not documented yet |
 | Wind atlas CFs (only with `use_wind_atlas`) | `wind_atlas_cf_tif_dir` (absolute path) | `wind_atlas_cf_<turbine>.tif`, annual CF per turbine type | Script `wind_capacity_factor_atlas.py` of the repository `s2z_climate_to_nexus` | step 5 | output of that script |
 | Generator template | `nexuse_templates/gensTemplate.csv` (`nexus_path_template_gens`) | Column template of `gens.csv` | not documented yet | step 7 | not documented yet |
-| Cost data | `nexus_e/core_modules/update_inv_costs/cost_data` | Investment and fixed O&M cost tables | This repository | step 7 | in the repository |
+| Cost data | `src/plugins/update_inv_costs/cost_data` | Investment and fixed O&M cost tables | This repository | step 7 | in the repository |
 | Canton boundaries | swissBOUNDARIES3D KANTONSGEBIET shapefile (`cantons_shapefile_path`) | Canton polygons | swisstopo | tool `step10_wind_capacity_potential` | not documented yet |
 
 Written by the steps, not an input: the combined masks (step 1), the capped rasters (step 2), the municipality NetCDFs (steps 3 and 4), the turbine GeoJSONs (step 5), the node NetCDFs (step 6) and the Nexus-e CSVs (step 7).

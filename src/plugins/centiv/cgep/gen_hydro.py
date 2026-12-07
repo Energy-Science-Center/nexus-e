@@ -35,11 +35,11 @@ class HydroGenerators:
     def select_gen(self, l):
         return SetOf(l)
 
-    def _level_entering(self, g: int, t: int, start_level: NumericValue) -> NumericValue:
-        """Return the storage level of seasonal unit g entering period t.
+    def _previous_soc(self, g: int, t: int, start_level: NumericValue) -> NumericValue:
+        """Return SoC of seasonal unit g at the end of the period before t.
 
-        At t = 0 this is start_level, or the level of the last period when the year
-        runs as a cycle pinned at 1 October.
+        For t = 0 this is start_level, or SoC of the last period when the year runs as
+        a cycle pinned at 1 October.
         """
         if t > 0:
             return self.model.SoC[g, t - 1]
@@ -95,7 +95,7 @@ class HydroGenerators:
         self.model.SoCHydroDamCon = Constraint(
             GENS, 
             self.model.TimePeriods,
-            rule=lambda m,g,t: m.SoC[g,t] == self._level_entering(g, t, m.CapacityT0HydroDam[g]) - tpResolution * m.PowerGenerated[g,t]/eff_turbine[g] + tpResolution * m.MaxPowerTurbineHydroDam[g] * m.HourlyInflowsDam[g,t] - m.Spill[g,t]) #should multiply this constraint by the time step to get energy (in this case our timestep is hour so everything works out)
+            rule=lambda m,g,t: m.SoC[g,t] == self._previous_soc(g, t, m.CapacityT0HydroDam[g]) - tpResolution * m.PowerGenerated[g,t]/eff_turbine[g] + tpResolution * m.MaxPowerTurbineHydroDam[g] * m.HourlyInflowsDam[g,t] - m.Spill[g,t]) #should multiply this constraint by the time step to get energy (in this case our timestep is hour so everything works out)
         self.model.SpillDamCon = Constraint(
             GENS,
             self.model.TimePeriods,
@@ -163,7 +163,7 @@ class HydroGenerators:
         self.model.SoCHydroCon1 = Constraint(
             GENS, 
             self.model.TimePeriods,
-            rule=lambda m,g,t: m.SoC[g,t] == self._level_entering(g, t, m.CapacityT0Hydro[g]) - tpResolution * m.PowerGenerated[g,t]/eff_turbine[g] + tpResolution * m.PowerConsumed[g,t]*eff_pump[g] + tpResolution * m.MaxPowerTurbineHydro[g] * m.HourlyInflows[g,t] - m.Spill[g,t]) #should multiply this constraint by the time step to get energy (in this case our timestep is hour so everything works out)
+            rule=lambda m,g,t: m.SoC[g,t] == self._previous_soc(g, t, m.CapacityT0Hydro[g]) - tpResolution * m.PowerGenerated[g,t]/eff_turbine[g] + tpResolution * m.PowerConsumed[g,t]*eff_pump[g] + tpResolution * m.MaxPowerTurbineHydro[g] * m.HourlyInflows[g,t] - m.Spill[g,t]) #should multiply this constraint by the time step to get energy (in this case our timestep is hour so everything works out)
         self.model.SpillPumpCon = Constraint(
             GENS,
             self.model.TimePeriods,
@@ -272,7 +272,7 @@ class HydroGenerators:
             self.model.TimePeriods,
             GENS,
             rule=lambda m, t, g: ((m.ActualUpFRReserveDam[g,t] + m.ActualUpRRReserveDam[g,t])*tpResolution <=
-                                  self._level_entering(g, t, m.CapacityT0HydroDam[g]) - m.MinEnergyCapacityHydroDam[g]))
+                                  self._previous_soc(g, t, m.CapacityT0HydroDam[g]) - m.MinEnergyCapacityHydroDam[g]))
 
         #link to reserves in reserves.
         for t in self.model.TimePeriods:
@@ -309,7 +309,7 @@ class HydroGenerators:
             self.model.TimePeriods,
             GENS,
             rule=lambda m, t, g: ((m.ActualDownFRReserveDam[g,t] + m.ActualDownRRReserveDam[g,t])*tpResolution <=
-                                  - self._level_entering(g, t, m.CapacityT0HydroDam[g]) + m.MaxEnergyCapacityHydroDam[g]))
+                                  - self._previous_soc(g, t, m.CapacityT0HydroDam[g]) + m.MaxEnergyCapacityHydroDam[g]))
 
         #link to reserves in reserves.
         for t in self.model.TimePeriods:
@@ -355,7 +355,7 @@ class HydroGenerators:
             self.model.TimePeriods,
             GENS,
             rule=lambda m, t, g: ((m.ActualUpFRReservePumped[g,t] + m.ActualUpRRReservePumped[g,t])*tpResolution <=
-                                  self._level_entering(g, t, m.CapacityT0Hydro[g]) - m.MinEnergyCapacityHydro[g]))
+                                  self._previous_soc(g, t, m.CapacityT0Hydro[g]) - m.MinEnergyCapacityHydro[g]))
 
         # link to reserves in reserves.
         for t in self.model.TimePeriods:
@@ -392,7 +392,7 @@ class HydroGenerators:
             self.model.TimePeriods,
             GENS,
             rule=lambda m, t, g: ((m.ActualDownFRReservePumped[g,t] + m.ActualDownRRReservePumped[g,t])*tpResolution <=
-                                  - self._level_entering(g, t, m.CapacityT0Hydro[g]) + m.MaxEnergyCapacityHydro[g]))
+                                  - self._previous_soc(g, t, m.CapacityT0Hydro[g]) + m.MaxEnergyCapacityHydro[g]))
 
         # link to reserves in reserves.
         for t in self.model.TimePeriods:

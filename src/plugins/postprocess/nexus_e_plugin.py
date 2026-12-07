@@ -1,13 +1,13 @@
-from dataclasses import dataclass, asdict
+from dataclasses import dataclass, asdict, field
 import logging
 import os
-import pandas as pd
-import shutil
+from typing import List
 
 from nexus_e_interface import Plugin, Scenario
 from .centiv import CentivPostprocess
 from .cascades import CascadesPostprocess
 from .legacy import moveToMysql
+from .simulation_results import SimulationResults
 
 @dataclass
 class Parameters:
@@ -24,6 +24,8 @@ class Parameters:
     output_user: str = ""
     output_password: str = ""
     single_electric_node: bool = False
+    exclude_from_mysql: List[str] = field(default_factory=list)
+    exclude_from_mysql_case_sensitive: bool = False
 
 class NexusePlugin(Plugin):
     @classmethod
@@ -54,6 +56,8 @@ class NexusePlugin(Plugin):
         self.__simulation_results = SimulationResults(
             results_path = self.__parameters.results_path,
         )
+        self.__exclude_from_mysql = self.__parameters.exclude_from_mysql
+        self.__exclude_from_mysql_case_sensitive = self.__parameters.exclude_from_mysql_case_sensitive
 
     def run(self) -> None:
         self.write_metadata()
@@ -69,6 +73,7 @@ class NexusePlugin(Plugin):
                 input_user=self.__data_context.user,
                 input_password=self.__data_context.password,
                 single_electric_node=self.__parameters.single_electric_node,
+                simulation_results=self.__simulation_results
             )
             centiv_postprocess.run()
         if self.__parameters.cascades:
@@ -116,100 +121,8 @@ class NexusePlugin(Plugin):
             host=self.__parameters.output_host,
             port=self.__parameters.output_port,
             user=self.__parameters.output_user,
-            password=self.__parameters.output_password
+            password=self.__parameters.output_password,
+            exclude_patterns=self.__exclude_from_mysql,
+            exclude_patterns_case_sensitive=self.__exclude_from_mysql_case_sensitive,
         )
         logging.info("DONE")
-        
-
-class SimulationResults():
-
-    def __init__(self, results_path: str):
-        self.__path = results_path
-        self.__postprocess_output_folder = os.path.join(
-            self.__path,
-            "postprocess"
-        )
-
-    @property
-    def path(self):
-        return self.__path
-
-    @property
-    def postprocess_path(self):
-        return self.__postprocess_output_folder
-
-    def get_metadata(
-        self,
-        scenario_description: str = "",
-    ) -> pd.DataFrame:
-        """
-            Metadata fields: 
-            - simulation_submission_time (Temporarily removed because this
-                info is unknown if Nexus-e is executed locally)
-            - reference_year (placeholder)
-            - simulated_years
-            - scenario_name
-            - scenario_short_name
-            Some fields are just placeholders, where we need to fill it up manually.
-        """
-        simulated_years = self.get_simulated_years()
-        output = pd.DataFrame.from_dict(
-            {
-                # "simulation_submission_time": submission_time,
-                "reference_year": "2015", # could be left empty
-                "simulated_years": ",".join(map(str, simulated_years)),
-                "scenario_description": scenario_description,
-                # scenario_short_name doesn't seem to be used but must exist
-                "scenario_short_name": ""
-            },
-            orient='index',
-            columns=["info"]
-        )
-        output.index.name = "name"
-        return output
-
-    def get_simulated_years(self) -> list[int]:
-        if not os.path.isdir(self.__path):
-            return []
-        results_folders = [
-            element 
-            for element in os.listdir(self.__path)
-            if os.path.isdir(
-                os.path.join(self.__path, element)
-            )
-        ]
-        simulated_years = [
-            int(yearly_result_folder)
-            for yearly_result_folder in [
-                result_folder.split("_")[-1]
-                for result_folder in results_folders
-            ]
-            if yearly_result_folder.isdigit()
-        ]
-        unique_simulated_years = list(set(simulated_years))
-        unique_simulated_years.sort()
-        return unique_simulated_years
-
-    def write_csv_in_postprocess(
-        self,
-        data_to_write: pd.DataFrame,
-        file_name: str
-    ) -> None:
-        self.create_postprocess_folder()
-        data_to_write.to_csv(
-            os.path.join(self.__postprocess_output_folder, file_name)
-        )
-        logging.info(f"Writing file {os.path.join(self.__postprocess_output_folder, file_name)}")
-
-    def create_postprocess_folder(self) -> None:
-        os.makedirs(self.__postprocess_output_folder, exist_ok=True)
-
-    def copy_plot_config(self, plot_config_file_path: str) -> None:
-        self.create_postprocess_folder()
-        shutil.copyfile(
-            src=plot_config_file_path,
-            dst=os.path.join(
-                self.__postprocess_output_folder,
-                os.path.basename(plot_config_file_path)
-            )
-        )

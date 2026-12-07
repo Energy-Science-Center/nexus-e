@@ -2,7 +2,7 @@ import os
 from pathlib import Path
 import pandas as pd
 import pymysql
-from .Generation import year_dic, create_dir
+from .Generation import get_year_dic, create_dir, DETAILED_COUNTRIES
 from ..results_context import get_years_simulated_by_centiv
 
 class DatabaseSchema:
@@ -45,6 +45,7 @@ class DatabaseSchema:
         return self.__execute_query(query)
 
     def get_demand(self, year: int):
+        year_dic = get_year_dic(self.__host, self.__database, self.__user, self.__password)
         query = f'call {self.__database}.getLoadData_v2({year_dic[year]})'
         return self.__execute_query(query)
 
@@ -65,17 +66,24 @@ def get_profiles(country, demand_data, profiles):
         hourly_demand_profiles = pd.concat([hourly_demand_profiles, result], axis=1)
     return hourly_demand_profiles
 
+_LOAD_TYPE_RENAME = {
+    'Conventional': 'idProfile',
+    'eMobility':    'idProfile_eMobility',
+    'HeatPump':     'idProfile_eHeatPump',
+    'Electrolysis': 'idProfile_eHydrogen',
+}
+
 def get_profiles_flex(country, demand_data):
     hourly_demand_profiles = pd.DataFrame()
-    for profile_type in ['Conventional', 'eMobility', 'HeatPump', 'Electrolysis']:
-        country_demand = demand_data[demand_data['BusName'].str.startswith(country)]
-        profile_data = country_demand[country_demand['LoadType'] == profile_type]
-        profile_data = profile_data.copy()  # Ensure we are working with a copy
-        profile_data.loc[:, 'timeSeries'] = profile_data['timeSeries'].apply(eval)
+    country_demand = demand_data[demand_data['BusName'].str.startswith(country)]
+    for profile_type, col_name in _LOAD_TYPE_RENAME.items():
+        profile_data = country_demand[country_demand['LoadType'] == profile_type].copy()
+        if profile_data.empty:
+            continue
+        profile_data['timeSeries'] = profile_data['timeSeries'].apply(eval)
         summed_profile = profile_data['timeSeries'].apply(pd.Series).sum(axis=0).tolist()
-        result = pd.DataFrame({profile_type: summed_profile})
+        result = pd.DataFrame({col_name: summed_profile})
         hourly_demand_profiles = pd.concat([hourly_demand_profiles, result], axis=1)
-    hourly_demand_profiles.columns = ['idProfile', 'idProfile_eMobility', 'idProfile_eHeatPump', 'idProfile_eHydrogen']
     return hourly_demand_profiles
 
 def main(database: str, host: str, user: str, password: str):
@@ -102,7 +110,7 @@ def main(database: str, host: str, user: str, password: str):
 
         profiles = database_schema.get_profiles()
 
-        for country in ['CH', 'DE', 'FR', 'IT', 'AT']:
+        for country in DETAILED_COUNTRIES:
             if database_schema.table_exists('load_profiles'):
                 hourly_demand_profiles = get_profiles_flex(country, demand_data)
             else:
@@ -135,7 +143,7 @@ def main(database: str, host: str, user: str, password: str):
             yearly_data_sum_without_timestamp.columns = [year]
             df_container[df_name] = yearly_data_sum_without_timestamp
 
-    for country in ['CH', 'DE', 'FR', 'IT', 'AT']:
+    for country in DETAILED_COUNTRIES:
         country_lower = country.lower()
         yearly_data = pd.DataFrame()
         for year in centiv_years:

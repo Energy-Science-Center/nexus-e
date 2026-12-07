@@ -5,15 +5,10 @@ import os
 import pandas as pd
 import pymysql
 
+from .Generation import get_year_dic
+
 from ..results_context import get_years_simulated_by_centiv
 
-year_dic = {
-    2018: 1,
-    2020: 2,
-    2030: 3,
-    2040: 4,
-    2050: 5
-}
 
 @dataclass
 class LoginCredentials:
@@ -102,6 +97,12 @@ class BorderFlows:
             password=self.__database_credentials.password
         )
         cursor = conn.cursor()
+        year_dic = get_year_dic(
+            self.__database_credentials.host,
+            self.__database,
+            self.__database_credentials.user,
+            self.__database_credentials.password
+        )
         cursor.execute(f'call {self.__database}.getBranchData({year_dic[self.__year]})')
         results = cursor.fetchall()
 

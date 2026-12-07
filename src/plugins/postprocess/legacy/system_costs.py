@@ -5,7 +5,7 @@ import numpy as np
 import pymysql
 import h5py
 
-from .Generation import group_n_rename, year_dic
+from .Generation import group_n_rename, get_year_dic
 from ..results_context import get_years_simulated_by_centiv
 
 def read_generator_file():
@@ -332,6 +332,7 @@ class AnnualDataCollectionAnnualized:
         # get conversion efficiency for fuel cells
         connection = pymysql.connect(host=self.host, database=self.database, user=self.user, password=self.password)
         connection_cursor = connection.cursor()
+        year_dic = get_year_dic(self.host, self.database, self.user, self.password)
         connection_cursor.execute(f'call {self.database}.getBranchData({year_dic[self.year]})')
         results = connection_cursor.fetchall()
         df = pd.DataFrame(results)

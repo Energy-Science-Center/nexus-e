@@ -4,7 +4,7 @@ import pandas as pd
 import numpy as np
 import pymysql
 
-from .Generation import group_n_rename
+from .Generation import group_n_rename, get_year_dic
 from ..results_context import get_years_simulated_by_centiv
 
 def create_revenue(
@@ -25,13 +25,7 @@ def create_revenue(
         'DE': 'Germany'
     }
 
-    year_dic = {
-        2018: 1,
-        2020: 2,
-        2030: 3,
-        2040: 4,
-        2050: 5
-    }
+    year_dic = get_year_dic(host, database, user, password)
 
     output_directory = os.path.join(
         simulation_postprocess_path,

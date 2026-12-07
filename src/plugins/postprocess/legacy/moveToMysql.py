@@ -1,13 +1,39 @@
+import os
 import pandas as pd
 from sqlalchemy import create_engine, DDL
 import glob
 import base64
 import json
 import re
+import sys
 import logging
+logging.getLogger(__name__).addHandler(logging.StreamHandler(sys.stdout))
+from fnmatch import fnmatch
 
 MYSQL_DATABASE_NAME_MAX_LENGTH = 64
 """MySQL maximum length for database names."""
+
+def filter_excluded(
+    files: list,
+    exclude_patterns: list,
+    case_sensitive: bool = False
+) -> list:
+    """Drop files whose name (without folder and extension) matches any of the
+    glob patterns."""
+    logger = logging.getLogger(__name__)
+    kept = []
+    if not case_sensitive:
+        exclude_patterns = [pattern.lower() for pattern in exclude_patterns]
+    for filename in files:
+        name = os.path.splitext(os.path.basename(filename))[0]
+        if not case_sensitive:
+            name = name.lower()
+        if any(fnmatch(name, pattern.lower()) for pattern in exclude_patterns):
+            logger.info(f"Skipped (excluded from output DB): {name}")
+        else:
+            kept.append(filename)
+
+    return kept
 
 def main(
     simulation_postprocess_path: str,
@@ -17,7 +43,9 @@ def main(
     host: str,
     port: str,
     user: str,
-    password: str
+    password: str,
+    exclude_patterns: list = None,
+    exclude_patterns_case_sensitive: bool = False,
 ):
     # Connect with database
     engine = create_engine(
@@ -53,10 +81,18 @@ def main(
         f"{simulation_postprocess_path}/**/*.csv",
         recursive=True
     )
+    if exclude_patterns:
+        selected_csv_files = filter_excluded(
+            all_csv_files,
+            exclude_patterns,
+            exclude_patterns_case_sensitive
+        )
+    else:
+        selected_csv_files = all_csv_files
 
     # Use regular expression to extract the file name. "(\\|\/)" means either "\" or "/" - different on unix and Windows.
     regex = r".*(\\|\/)(?P<tablename>.*)\.csv$"
-    for filename in all_csv_files:
+    for filename in selected_csv_files:
         # Import CSV to pandas
         data = pd.read_csv(filename)
         tablename = re.match(regex, filename).group("tablename")
@@ -75,10 +111,19 @@ def main(
         f"{simulation_postprocess_path}/**/*.json",
         recursive=True
     )
+    if exclude_patterns:
+        selected_json_files = filter_excluded(
+            all_json_files,
+            exclude_patterns,
+            exclude_patterns_case_sensitive
+        )
+    else:
+        selected_json_files = all_json_files
+    
     regex = r".*(\\|\/)(?P<json_filename>.*)\.json$"
 
     # if there is any json files
-    if all_json_files:
+    if selected_json_files:
         with engine.connect() as connection:
             # First drop the existing table then create a new one - similar to the "if_exists='replace'" option in the
             # data.to_sql() commands
@@ -108,10 +153,19 @@ def main(
         f"{simulation_postprocess_path}/**/*.jpg",
         recursive=True
     )
+    if exclude_patterns:
+        selected_jpg_files = filter_excluded(
+            all_jpg_files,
+            exclude_patterns,
+            exclude_patterns_case_sensitive
+        )
+    else:
+        selected_jpg_files = all_jpg_files
+
     regex = r".*(\\|\/)(?P<imagename>.*)\.jpg$"
 
     # if there is any jpg files
-    if all_jpg_files:
+    if selected_jpg_files:
         # create a table for images
         with engine.connect() as connection:
             # First drop the existing table then create a new one - similar to the "if_exists='replace'" option in the

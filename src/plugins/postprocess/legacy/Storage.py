@@ -3,16 +3,8 @@ from pathlib import Path
 import pandas as pd
 import pymysql
 
-from .Generation import group_n_rename,filter_by_country_and_format,read_generator_file,get_data
+from .Generation import group_n_rename,filter_by_country_and_format,read_generator_file,get_data, get_year_dic, DETAILED_COUNTRIES
 from ..results_context import get_years_simulated_by_centiv
-
-year_dic = {
-    2018: 1,
-    2020: 2,
-    2030: 3,
-    2040: 4,
-    2050: 5
-}
 
 def export_h2_balance(
     year,
@@ -73,6 +65,7 @@ def get_storage_levels(
     year,
     CentIvDirectory,
     database,
+    year_dic,
     host: str,
     user: str,
     password: str
@@ -329,7 +322,7 @@ def get_storage_capacities(
                     simulation_postprocess_path
                 )
 
-                for country in ['CH', 'DE', 'AT', 'IT', 'FR']:
+                for country in DETAILED_COUNTRIES:
                     # loop over countries
                     storage_level_country = get_storage_levels(
                         country,
@@ -337,6 +330,7 @@ def get_storage_capacities(
                         year,
                         CentIvDirectory,
                         database,
+                        year_dic,
                         host=host,
                         user=user,
                         password=password
@@ -440,6 +434,8 @@ def main(database: str, host: str, user: str, password: str):
         DistIV = True
     else:
         DistIV = False
+
+    year_dic = get_year_dic(host, database, user, password)
 
     Storage_Cap_CH_centiv = get_storage_capacities(
         centiv_years,

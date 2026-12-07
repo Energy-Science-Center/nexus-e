@@ -3,7 +3,7 @@ from pathlib import Path
 import pandas as pd
 import pymysql
 
-from .Generation import group_n_rename, get_data, read_generator_file
+from .Generation import group_n_rename, get_data, read_generator_file, get_year_dic, FOREIGN_DETAILED_COUNTRIES
 from ..results_context import get_years_simulated_by_centiv
 
 year_dic = {
@@ -43,6 +43,8 @@ class Capacity:
     def get_cap(self,database):
         # get capacity for each technology
         # Capacity of Switzerland
+
+        year_dic = get_year_dic(self.host, database, self.user, self.password)
 
         # store Swiss capacities
         df_cap_gen = pd.DataFrame()
@@ -167,7 +169,7 @@ class Capacity:
 
             df.set_index('Technology', inplace=True)
 
-            for country in ['DE', 'AT', 'IT', 'FR']:
+            for country in FOREIGN_DETAILED_COUNTRIES:
                 # filter by country
                 df_country = df[df['Country'] == country]
                 df_country = df_country.drop('Country', axis=1)
@@ -188,7 +190,7 @@ class Capacity:
                 df_country_con = df_country_con.groupby(df_country_con.index).sum()  # Ensure unique index
                 df_dic_con[country] = pd.concat([df_dic_con[country], df_country_con], axis=1)
 
-        for country in ['DE', 'AT', 'IT', 'FR']:
+        for country in FOREIGN_DETAILED_COUNTRIES:
             # prepare dataframe for export
             df_dic_gen[country] = df_dic_gen[country].fillna(0)
             df_dic_con[country] = df_dic_con[country].fillna(0)

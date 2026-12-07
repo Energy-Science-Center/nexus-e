@@ -2,7 +2,7 @@ import os
 from pathlib import Path
 import pandas as pd
 
-from .Generation import group_n_rename, filter_by_country_and_format,get_country_data
+from .Generation import group_n_rename, filter_by_country_and_format,get_country_data, DETAILED_COUNTRIES, FOREIGN_DETAILED_COUNTRIES
 from ..results_context import get_years_simulated_by_centiv
 
 class Curtailments:
@@ -41,7 +41,7 @@ class Curtailments:
                 df_curtailments = pd.read_excel(os.path.join(CentIvDirectory, "CurtailmentPerGen_hourly_ALL_LP.xlsx"))
 
                 # iterate over all countries
-                for country in ['CH', 'DE', 'FR', 'IT', 'AT']:
+                for country in DETAILED_COUNTRIES:
                     # get country data
                     df_country = filter_by_country_and_format(df_curtailments, country)
 
@@ -104,7 +104,7 @@ class Curtailments:
                         annual_curtailment_dfs[country] = pd.concat([annual_curtailment_dfs[country], df_annual], axis=1)
 
             # write annual dataframes to files
-            for country in ['DE', 'FR', 'IT', 'AT']:
+            for country in FOREIGN_DETAILED_COUNTRIES:
                 annual_curtailment_dfs[country].columns = centIv_listyears
                 group_n_rename(
                     annual_curtailment_dfs[country],

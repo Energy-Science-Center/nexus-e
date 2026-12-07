@@ -4,7 +4,7 @@ from pathlib import Path
 import pandas as pd
 import pymysql
 
-from .Generation import group_n_rename, read_generator_file
+from .Generation import group_n_rename, read_generator_file, FOREIGN_DETAILED_COUNTRIES
 from ..results_context import get_years_simulated_by_centiv
 
 def return_GeneratorData_from_InputDB(
@@ -139,7 +139,7 @@ class EmissionCreator:
             )
 
             # neighbour countries
-            for country in ['DE', 'FR', 'IT', 'AT']:
+            for country in FOREIGN_DETAILED_COUNTRIES:
                 emissions = self.__return_emissions_per_unit(
                     generation_reader.reset().where_country(country)
                 )

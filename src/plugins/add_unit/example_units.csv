@@ -1,0 +1,3 @@
+year,source_database,template_GenName,new_GenName,BusName,Technology,capacity_MW,citation
+2040,de_2009_nuclear_study,Geothermal-AdvancedCd1SMENDR1A,CH_Geothermal_2040,CH_Mendrisio_380,Geothermal-Advanced,10,Illustrative values only; not a scenario.
+2050,de_2009_nuclear_study,Geothermal-AdvancedCd1SMENDR1A,CH_Geothermal_2050,CH_Mendrisio_380,Geothermal-Advanced,50,Illustrative values only; not a scenario.

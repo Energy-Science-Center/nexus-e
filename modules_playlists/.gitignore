@@ -21,7 +21,7 @@
 !upload_hydro_cascade.toml
 !upload_res_data_example.toml
 !upload_scenario.toml
-!wind_data_processor.toml
+!wind_processing.toml
 
 # Except euler run configuration template
 !euler_run.config.example

@@ -1,5 +1,5 @@
 [[modules]]
-name = "wind_data_processor"
+name = "wind_processing"
 
 [modules.parameters]
 path_to_data = "path-to-data"

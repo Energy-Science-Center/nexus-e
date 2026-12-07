@@ -116,6 +116,7 @@ nav:
       - Scenario: reference/interface/scenario.md
       - Plugin: reference/interface/plugin.md
     - Plugins:
+      - add_unit: reference/plugins/add_unit.md
       - centiv: reference/plugins/centiv.md
       - copy_database: reference/plugins/copy_database.md
       - delete_database_copies: reference/plugins/delete_database_copies.md

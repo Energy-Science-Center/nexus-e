@@ -52,7 +52,7 @@ class HydroGenerators:
     inputs are: 
         Minimum/Maximum storage capacity for energy storage unit [MWh]
         Maximum turbine power for energy storage unit [MW]
-        Start level as a share of Emax: at T0, or entering 1 October when first_october_period is set
+        Initial capacity of storage unit at T0, or entering 1 October when first_october_period is set [share of Emax, -]
         Inflows [Capacity Factor]
         Turbine efficiency
     spillage is allowed 
@@ -115,7 +115,7 @@ class HydroGenerators:
     inputs are: 
         Minimum/Maximum storage capacity for energy storage unit [MWh]
         Maximum turbine/pump power for energy storage unit [MW]
-        Start level as a share of Emax: at T0, or entering 1 October when first_october_period is set
+        Initial capacity of storage unit at T0, or entering 1 October when first_october_period is set [share of Emax, -]
         Inflows [Capacity Factor]
         Pump efficiency
         Turbine efficiency

@@ -321,6 +321,8 @@ class EuPostprocess:
         monthly_frames = []
 
         for year in self.centiv_years:
+            # BorderFlows reads CentIv_<year> from the current directory, which
+            # CentivPostprocess.run() sets to the simulation results folder.
             border_flows = BorderFlows(
                 database=self.database,
                 database_credentials=credentials,

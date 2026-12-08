@@ -53,6 +53,80 @@ no unit in a target can be built, CentIv skips the target if the fixed units
 meet it and raises `TargetUnreachable` if they do not. Leaving one technology
 in a target open lets CentIv invest in it to reach the target.
 
+## Swiss hydro storage corrected towards BFE
+
+`src/plugins/fix_installed_capacity/bfe_hydro_storage/swiss_hydro_storage_bfe.csv`
+is a ready capacities file. It changes the storage (Emax) of 29 Swiss dam and
+pumped-storage units of `base_3_26_pub`, so that each listed scheme matches
+BFE's energy content. Pmax and inflow stay as they are.
+[Issue #50](https://github.com/Energy-Science-Center/nexus-e/issues/50) explains
+why the correction is needed and compares every scheme against BFE.
+
+Source: BFE, *Energieinhalte der Schweizer Stauseen*, as of 31.08.2025 (v2),
+<https://pubdb.bfe.admin.ch/de/publication/download/11377>. For each reservoir
+the table gives the energy (GWh) its water yields in every plant stage below it,
+plus a total per scheme.
+
+### Use
+
+```toml
+[[modules]]
+name = "fix_installed_capacity"
+[modules.parameters]
+capacities_file = "src/plugins/fix_installed_capacity/bfe_hydro_storage/swiss_hydro_storage_bfe.csv"
+```
+
+Each row selects one unit by `GenName`, with `capacity_MW` equal to its current
+Pmax: f = 1, so Pmax and the inflow stay the same. The file covers every year of
+`base_3_26_pub` (2018, 2020, 2030, 2040, 2050).
+
+### Rule
+
+- **Bergell** is set to BFE: the two Löbbia units get the Löbbia stage (107.72
+  GWh), and Castasegna gets its stage (111.71 GWh). The database holds 2,414 GWh,
+  11 times BFE's 219.42 GWh.
+- **Schemes below BFE** are raised to BFE's scheme total. The shortfall goes to the
+  units whose storage is below the BFE energy of the stage they represent, in
+  proportion to that gap, and never past the stage energy. Within a stage, units
+  keep their shares of its storage.
+- **Poschiavo**: `Dam_Campocologno1` takes the whole shortfall.
+  `Dam_CavagliaRobbia` has almost no inflow, and `Pump_Lagobianco` would stay
+  below 48 h of storage, which CentIv models as a daily pump.
+- **Not changed**:
+    - schemes above BFE (Emosson, Grande Dixence, Linth-Limmern and others);
+    - units with no BFE entry (mostly the planned Trift dam);
+    - BFE storage with no unit to carry it (Wassen/Amsteg, Piottino/Biaschina,
+      Hauterive and 36 small reservoirs);
+    - `Dam_Tremorgio`, which already stores 2.3 years of its inflow.
+
+`bfe_schemes.py` lists every scheme, stage and unit, with each stage energy
+summed reservoir by reservoir from the BFE table.
+
+### Result
+
+| Year | Swiss storage now (GWh) | Corrected (GWh) |
+|---|---:|---:|
+| 2018, 2020 | 9,766 | 8,913 |
+| 2030 | 10,020 | 9,020 |
+| 2040, 2050 | 10,086 | 9,088 |
+
+BFE's table sums to 8,377 GWh, and its weekly fill-level reports count 8,895 GWh
+as 100% full. No changed unit stores more than 0.98 years of its annual inflow.
+Grimsel and Poschiavo get different values by year because their units differ by
+year; the CSV holds the value of every unit and year.
+
+### Rebuild the file
+
+The values depend on the units in the database, so rebuild the file after the
+database changes. From the repository root, with `config.toml` naming the
+database (it is only read):
+
+```
+python -m src.plugins.fix_installed_capacity.bfe_hydro_storage
+```
+
+`--config` and `--output` choose other paths.
+
 ## Report
 
 `InstalledCapacityChanges.csv`, in the results folder, holds one row per

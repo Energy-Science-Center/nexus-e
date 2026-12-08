@@ -26,7 +26,7 @@ Tools (modules in wind_processing/tools):
   11. step11_wind_node_nc_comparison      -- node NetCDF    -> WIND-TOPO vs wind atlas Excel
 
 Usage (simulation framework):
-    Add a [[modules]] entry in your playlist TOML (see wind_data_processor.toml
+    Add a [[modules]] entry in your playlist TOML (see wind_processing.toml
     in modules_playlists/ for the full parameter reference).
 """
 

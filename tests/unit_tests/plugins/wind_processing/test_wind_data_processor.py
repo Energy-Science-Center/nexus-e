@@ -49,7 +49,7 @@ ANY_MASKS_VERSION = "any_version"
 ANY_TURBINE_ENTRY = {
     "name": ANY_TURBINE, "capacity_mw": 2.0, "rotor_diameter_m": 90, "band": 1, "landscape_zone": 3,
 }
-PLAYLIST_PATH = Path(__file__).parents[4] / "modules_playlists" / "wind_data_processor.toml"
+PLAYLIST_PATH = Path(__file__).parents[4] / "modules_playlists" / "wind_processing.toml"
 
 
 def node_nc_dir_of(root: Path) -> Path:

@@ -32,7 +32,7 @@ Each (biodiversity, landscape) pair in processing.combined_masks_pairs is writte
 paths.masks_combined_path as <name>.tif.
 
 Called by the orchestrator wind_data_processor with a config dict built from the playlist
-(see modules_playlists/wind_data_processor.toml).
+(see modules_playlists/wind_processing.toml).
 """
 
 import logging

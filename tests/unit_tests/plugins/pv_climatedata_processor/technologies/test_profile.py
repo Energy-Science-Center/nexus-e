@@ -5,8 +5,8 @@ from pathlib import Path
 
 import pytest
 
-from src.plugins.pv_climatedata_processor import technologies
-from src.plugins.pv_climatedata_processor.technologies import profile, rooftop
+from plugins.pv_climatedata_processor import technologies
+from plugins.pv_climatedata_processor.technologies import profile, rooftop
 
 from ..conftest import no_default
 

@@ -5,7 +5,7 @@ from pathlib import Path
 import pandas as pd
 import pytest
 
-from src.plugins.upload_res_data.candidate_bus_remapping import (
+from plugins.upload_res_data.candidate_bus_remapping import (
     CandidateBusMapper, RemappingError, read_active_database_buses,
     prepare_hydro_catalogue, prepare_upload_catalogue, resolve_database_configuration)
 

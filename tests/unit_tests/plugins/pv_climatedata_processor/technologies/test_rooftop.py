@@ -10,7 +10,7 @@ import pandas as pd
 import pytest
 import xarray as xr
 
-from src.plugins.pv_climatedata_processor.technologies import rooftop
+from plugins.pv_climatedata_processor.technologies import rooftop
 
 
 class TestRooftopUnitsAreResolvedFromTheirNames:

@@ -11,8 +11,8 @@ from dataclasses import dataclass
 import pytest
 from pyomo.environ import ConcreteModel, NonNegativeReals, Suffix, Var
 
-import src.plugins.centiv.cgep.fleet_capacity as fleet_capacity
-from src.plugins.centiv.cgep.fleet_capacity import (FleetAlreadyAboveCeiling, InvestmentVariable,
+import plugins.centiv.cgep.fleet_capacity as fleet_capacity
+from plugins.centiv.cgep.fleet_capacity import (FleetAlreadyAboveCeiling, InvestmentVariable,
                             MalformedFleetEntry, MissingUnitCapacity,
                             OverlappingFleets, UnmatchedFleet,
                             UnsupportedCandidate)

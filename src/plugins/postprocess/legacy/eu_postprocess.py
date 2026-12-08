@@ -24,7 +24,7 @@ from .Generation import get_year_dic, PlotGroupMonthlyRow, PlotGroupAnnualRow, D
 from .cross_country_flow import BorderFlows, LoginCredentials
 
 if TYPE_CHECKING:
-    from src.plugins.postprocess.simulation_results import SimulationResults
+    from plugins.postprocess.simulation_results import SimulationResults
 
 
 class EuPostprocess:

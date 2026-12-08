@@ -3,18 +3,18 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from src.plugins.wind_processing.preprocessing import step04_wind_municipality_cap
-from src.plugins.wind_processing.common.wind_constants import (
+from plugins.wind_processing.preprocessing import step04_wind_municipality_cap
+from plugins.wind_processing.common.wind_constants import (
     MUNICIPALITY_NC_FILE_NAME,
     MUNICIPALITY_SUMMARY_FILE_NAME,
 )
-from src.plugins.wind_processing.preprocessing.step04_wind_municipality_cap import (
+from plugins.wind_processing.preprocessing.step04_wind_municipality_cap import (
     cap_municipality_nc,
 )
-from src.plugins.wind_processing.preprocessing.step03_wind_municipality_csv_to_nc import (
+from plugins.wind_processing.preprocessing.step03_wind_municipality_csv_to_nc import (
     MunicipalityWindDataProcessor,
 )
-from src.plugins.wind_processing.common.wind_municipality_nc import (
+from plugins.wind_processing.common.wind_municipality_nc import (
     read_municipality_data,
     write_municipality_nc,
 )

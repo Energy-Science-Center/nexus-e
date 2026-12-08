@@ -5,7 +5,7 @@ import rioxarray  # noqa: F401  (registers the .rio accessor)
 import xarray as xr
 from rasterio.transform import from_origin
 
-from src.plugins.wind_processing.nexus_input.step05_wind_turbine_placement import (
+from plugins.wind_processing.nexus_input.step05_wind_turbine_placement import (
     WindTurbinePlacement,
 )
 

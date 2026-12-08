@@ -6,7 +6,7 @@ import pandas as pd
 import pytest
 import xarray as xr
 
-from src.plugins.wind_processing.nexus_input.step06_wind_node_nc import (
+from plugins.wind_processing.nexus_input.step06_wind_node_nc import (
     NodeDictFromTurbinePlacement,
     build_node_dataset,
 )

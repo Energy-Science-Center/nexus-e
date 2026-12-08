@@ -1,6 +1,6 @@
 import pytest
-import src.nexus_e.config as config
-import src.nexus_e.simulation as simulation
+import nexus_e.config as config
+import nexus_e.simulation as simulation
 
 
 def get_default_test_config() -> config.Config:

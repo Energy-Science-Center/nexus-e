@@ -25,7 +25,7 @@ from pathlib import Path
 from typing import Any
 from collections import defaultdict
 
-from src.plugins.wind_processing.common.wind_constants import (
+from plugins.wind_processing.common.wind_constants import (
     CF_BIN_EDGES,
     CF_BIN_LABELS,
     HOURS_PER_LEAP_YEAR,
@@ -38,10 +38,10 @@ from src.plugins.wind_processing.common.wind_constants import (
     TURBINE_PLACEMENT_FILE_NAME,
     TURBINE_PLACEMENT_PREFIX,
 )
-from src.plugins.wind_processing.common.wind_step_logging import configure_step_logging
-from src.plugins.wind_processing.common.wind_cf import get_cf_category
-from src.plugins.wind_processing.common.wind_municipality_nc import read_municipality_dict
-from src.plugins.wind_processing.nexus_input.wind_matching_validation import (
+from plugins.wind_processing.common.wind_step_logging import configure_step_logging
+from plugins.wind_processing.common.wind_cf import get_cf_category
+from plugins.wind_processing.common.wind_municipality_nc import read_municipality_dict
+from plugins.wind_processing.nexus_input.wind_matching_validation import (
     log_unmatched_summary,
     write_matching_report,
 )

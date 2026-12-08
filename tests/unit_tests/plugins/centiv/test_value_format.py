@@ -1,5 +1,5 @@
 import pytest
-from src.plugins.centiv.cgep.value_format import ValueFormatter
+from plugins.centiv.cgep.value_format import ValueFormatter
 
 
 class TestValueFormat:

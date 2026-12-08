@@ -17,10 +17,10 @@ import numpy as np
 import pandas as pd
 import xarray as xr
 
-from src.plugins.wind_processing.common.wind_constants import CF_CAP_THRESHOLD
+from plugins.wind_processing.common.wind_constants import CF_CAP_THRESHOLD
 
 if TYPE_CHECKING:
-    from src.plugins.wind_processing.preprocessing.step03_wind_municipality_csv_to_nc import (
+    from plugins.wind_processing.preprocessing.step03_wind_municipality_csv_to_nc import (
         MunicipalityWindDataProcessor,
     )
 

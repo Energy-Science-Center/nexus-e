@@ -14,7 +14,7 @@ from pathlib import Path
 import geopandas as gpd
 import pandas as pd
 
-from src.plugins.wind_processing.common.wind_constants import HOURS_PER_YEAR
+from plugins.wind_processing.common.wind_constants import HOURS_PER_YEAR
 
 
 def calculate_municipality_statistics(gdf_placed: gpd.GeoDataFrame, mask_name: str) -> pd.DataFrame:

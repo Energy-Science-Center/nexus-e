@@ -43,8 +43,8 @@ import rasterio
 from rasterio.crs import CRS
 from rasterio.warp import Resampling, calculate_default_transform, reproject
 
-from src.plugins.wind_processing.common.wind_constants import BIO_CLASSES_EXCLUDED
-from src.plugins.wind_processing.common.wind_step_logging import configure_step_logging
+from plugins.wind_processing.common.wind_constants import BIO_CLASSES_EXCLUDED
+from plugins.wind_processing.common.wind_step_logging import configure_step_logging
 
 logger = logging.getLogger(__name__)
 

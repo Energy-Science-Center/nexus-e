@@ -6,7 +6,7 @@ import pandas as pd
 import pyarrow.parquet as pq
 import pytest
 
-from src.plugins.centiv.cgep.save_results import SaveResults
+from plugins.centiv.cgep.save_results import SaveResults
 
 
 def read_labelled(folder: Path | str, parquet_filename: str) -> tuple[pd.DataFrame, dict | None]:

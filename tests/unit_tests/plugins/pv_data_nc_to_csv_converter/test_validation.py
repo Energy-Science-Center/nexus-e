@@ -3,8 +3,8 @@ from pathlib import Path
 import pandas as pd
 import pytest
 
-from src.plugins.pv_data_nc_to_csv_converter.constants import ROOFTOP_OUTPUT_FILES, OutputFiles
-from src.plugins.pv_data_nc_to_csv_converter.validation import find_inconsistencies, validate_output_files
+from plugins.pv_data_nc_to_csv_converter.constants import ROOFTOP_OUTPUT_FILES, OutputFiles
+from plugins.pv_data_nc_to_csv_converter.validation import find_inconsistencies, validate_output_files
 
 OUTPUT_FILES = OutputFiles("gens.csv", "profiles.csv")
 

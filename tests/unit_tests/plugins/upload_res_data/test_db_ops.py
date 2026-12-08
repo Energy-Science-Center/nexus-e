@@ -8,8 +8,8 @@ import pandas as pd
 import pytest
 from sqlmodel import Session, SQLModel, create_engine, select
 
-from src.plugins.upload_res_data import db_ops
-from src.plugins.upload_res_data.models import Busdata, GenConfiguration, Gendata, Profiledata
+from plugins.upload_res_data import db_ops
+from plugins.upload_res_data.models import Busdata, GenConfiguration, Gendata, Profiledata
 
 SCHEMA_DIR = Path(__file__).resolve().parents[4] / "src" / "plugins" / "upload_scenario" / "schemas"
 

@@ -12,7 +12,7 @@ import numpy as np
 import pandas as pd
 import xarray as xr
 
-from src.plugins.pv_data_nc_to_csv_converter.constants import (
+from plugins.pv_data_nc_to_csv_converter.constants import (
     COMBINED_SIZE_CLASS,
     COMBINED_SIZE_CLASSES,
     ROOFTOP_NAME_PREFIX,
@@ -20,8 +20,8 @@ from src.plugins.pv_data_nc_to_csv_converter.constants import (
     TILT_MERGES,
     W_PER_MW,
 )
-from src.plugins.pv_data_nc_to_csv_converter.gens import PvGenerator
-from src.plugins.pv_data_nc_to_csv_converter.rooftop import (
+from plugins.pv_data_nc_to_csv_converter.gens import PvGenerator
+from plugins.pv_data_nc_to_csv_converter.rooftop import (
     RooftopGeneratorName,
     get_rooftop_generator_name,
     parse_rooftop_generator_name,

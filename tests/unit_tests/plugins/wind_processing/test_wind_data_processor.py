@@ -4,26 +4,26 @@ import pytest
 import tomli_w
 import tomli as tomllib
 
-from src.plugins.wind_processing.common import wind_municipality_summary
-from src.plugins.wind_processing.preprocessing import (
+from plugins.wind_processing.common import wind_municipality_summary
+from plugins.wind_processing.preprocessing import (
     step01_wind_masks,
     step02_wind_raster_cap,
     step03_wind_municipality_csv_to_nc,
     step04_wind_municipality_cap,
 )
-from src.plugins.wind_processing.nexus_input import (
+from plugins.wind_processing.nexus_input import (
     step05_wind_turbine_placement,
     step06_wind_node_nc,
     step07_wind_node_nc_to_nexuse,
 )
-from src.plugins.wind_processing.tools import (
+from plugins.wind_processing.tools import (
     step08_wind_node_nc_summary,
     step09_wind_node_nc_plots,
     step10_wind_capacity_potential,
     step11_wind_node_nc_comparison,
 )
-from src.plugins.wind_processing.common.wind_config import Turbine, config_from_parameters
-from src.plugins.wind_processing.wind_data_processor import (
+from plugins.wind_processing.common.wind_config import Turbine, config_from_parameters
+from plugins.wind_processing.wind_data_processor import (
     README_FIGURES_DIR,
     WindDataProcessor,
 )

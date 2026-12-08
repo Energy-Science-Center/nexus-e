@@ -6,7 +6,7 @@ import pytest
 import rioxarray  # noqa: F401  (registers the .rio accessor)
 import xarray as xr
 
-from src.plugins.wind_processing.common.wind_step_logging import configure_step_logging
+from plugins.wind_processing.common.wind_step_logging import configure_step_logging
 
 
 class TestConfigureStepLogging:

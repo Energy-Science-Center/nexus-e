@@ -18,12 +18,12 @@ from pathlib import Path
 import numpy as np
 import rasterio
 
-from src.plugins.wind_processing.common.wind_constants import (
+from plugins.wind_processing.common.wind_constants import (
     CF_CAP_THRESHOLD,
     N_TURBINE_BANDS,
 )
-from src.plugins.wind_processing.common.wind_cf import asymptotic_cap_cf
-from src.plugins.wind_processing.common.wind_step_logging import configure_step_logging
+from plugins.wind_processing.common.wind_cf import asymptotic_cap_cf
+from plugins.wind_processing.common.wind_step_logging import configure_step_logging
 
 logger = logging.getLogger(__name__)
 

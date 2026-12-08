@@ -5,7 +5,7 @@ import re
 import numpy as np
 import pytest
 
-from src.plugins.pv_climatedata_processor import definitions
+from plugins.pv_climatedata_processor import definitions
 
 
 class TestAzimuthLabel:

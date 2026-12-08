@@ -5,8 +5,8 @@ import numpy as np
 import pytest
 import xarray as xr
 
-from src.plugins.pv_data_nc_to_csv_converter.config import MODULE_DIR
-from src.plugins.pv_data_nc_to_csv_converter.gens import (
+from plugins.pv_data_nc_to_csv_converter.config import MODULE_DIR
+from plugins.pv_data_nc_to_csv_converter.gens import (
     PvGenerator,
     build_generator_table,
     get_agripv_generators,
@@ -18,12 +18,12 @@ from src.plugins.pv_data_nc_to_csv_converter.gens import (
     raise_for_missing_hours,
     raise_for_unknown_buses,
 )
-from src.plugins.pv_data_nc_to_csv_converter.input_data import (
+from plugins.pv_data_nc_to_csv_converter.input_data import (
     Bus,
     GeneratorParameters,
     read_generator_parameters,
 )
-from src.plugins.pv_data_nc_to_csv_converter.profiles import build_profile_table
+from plugins.pv_data_nc_to_csv_converter.profiles import build_profile_table
 
 
 BUS_TABLE = {

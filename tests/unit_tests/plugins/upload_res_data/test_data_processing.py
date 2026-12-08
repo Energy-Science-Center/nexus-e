@@ -4,7 +4,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from src.plugins.upload_res_data.data_processing import (
+from plugins.upload_res_data.data_processing import (
     _assert_new_format,
     add_cd_suffixes,
     assert_candidates_have_cd_suffix,
@@ -15,7 +15,7 @@ from src.plugins.upload_res_data.data_processing import (
     process_ror_data,
     select_wind_categories,
 )
-from src.plugins.upload_res_data.column_map import PROFILES_RENAME
+from plugins.upload_res_data.column_map import PROFILES_RENAME
 
 
 def _profiles(ids: list[int]) -> pd.DataFrame:

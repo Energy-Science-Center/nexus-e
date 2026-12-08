@@ -8,8 +8,8 @@ import geopandas as gpd
 import pandas as pd
 import pytest
 
-from src.plugins.pv_climatedata_processor import paths
-from src.plugins.pv_climatedata_processor import grids
+from plugins.pv_climatedata_processor import paths
+from plugins.pv_climatedata_processor import grids
 
 
 # strgrid2017's substations, whose bus voronois place a bus on another grid.

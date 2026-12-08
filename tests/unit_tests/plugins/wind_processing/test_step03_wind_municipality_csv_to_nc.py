@@ -5,9 +5,9 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from src.plugins.wind_processing.common.wind_constants import HOURS_PER_YEAR
-from src.plugins.wind_processing.common.wind_cf import asymptotic_cap_cf
-from src.plugins.wind_processing.preprocessing.step03_wind_municipality_csv_to_nc import (
+from plugins.wind_processing.common.wind_constants import HOURS_PER_YEAR
+from plugins.wind_processing.common.wind_cf import asymptotic_cap_cf
+from plugins.wind_processing.preprocessing.step03_wind_municipality_csv_to_nc import (
     MunicipalityWindDataProcessor,
 )
 

@@ -7,8 +7,8 @@ from dataclasses import replace
 import numpy as np
 import xarray as xr
 
-from src.plugins.pv_data_nc_to_csv_converter.constants import TILT_MERGES
-from src.plugins.pv_data_nc_to_csv_converter.rooftop import (
+from plugins.pv_data_nc_to_csv_converter.constants import TILT_MERGES
+from plugins.pv_data_nc_to_csv_converter.rooftop import (
     get_rooftop_generator_name,
     parse_rooftop_generator_name,
 )

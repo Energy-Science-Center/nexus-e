@@ -25,20 +25,20 @@ import numpy as np
 import pickle
 import logging
 
-from src.plugins.wind_processing.common.wind_constants import (
+from plugins.wind_processing.common.wind_constants import (
     CUMULATIVE_BIN_LABELS,
     FLOAT_ARTEFACT_TOLERANCE,
     MUNICIPALITY_SUMMARY_FILE_NAME,
     TEST_RUN_MUNICIPALITY_COUNT,
     WATTS_PER_MEGAWATT,
 )
-from src.plugins.wind_processing.common.wind_cf import asymptotic_cap_cf
-from src.plugins.wind_processing.common.wind_step_logging import configure_step_logging
-from src.plugins.wind_processing.common.wind_municipality_nc import (
+from plugins.wind_processing.common.wind_cf import asymptotic_cap_cf
+from plugins.wind_processing.common.wind_step_logging import configure_step_logging
+from plugins.wind_processing.common.wind_municipality_nc import (
     read_municipality_data,
     write_municipality_nc,
 )
-from src.plugins.wind_processing.common.wind_municipality_summary import save_summary_excel
+from plugins.wind_processing.common.wind_municipality_summary import save_summary_excel
 
 
 # =============================================================================

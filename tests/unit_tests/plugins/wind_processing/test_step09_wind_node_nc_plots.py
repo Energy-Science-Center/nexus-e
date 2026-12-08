@@ -4,9 +4,9 @@ import matplotlib
 import pandas as pd
 import pytest
 
-from src.plugins.wind_processing.common.wind_constants import CF_BIN_DISPLAY_LABELS
-from src.plugins.wind_processing.tools import step09_wind_node_nc_plots
-from src.plugins.wind_processing.tools.step09_wind_node_nc_plots import find_latest_summary
+from plugins.wind_processing.common.wind_constants import CF_BIN_DISPLAY_LABELS
+from plugins.wind_processing.tools import step09_wind_node_nc_plots
+from plugins.wind_processing.tools.step09_wind_node_nc_plots import find_latest_summary
 
 matplotlib.use("Agg")
 

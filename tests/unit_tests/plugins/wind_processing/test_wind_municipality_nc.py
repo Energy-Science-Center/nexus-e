@@ -4,10 +4,10 @@ from pathlib import Path
 import numpy as np
 import xarray as xr
 
-from src.plugins.wind_processing.preprocessing.step03_wind_municipality_csv_to_nc import (
+from plugins.wind_processing.preprocessing.step03_wind_municipality_csv_to_nc import (
     MunicipalityWindDataProcessor,
 )
-from src.plugins.wind_processing.common.wind_municipality_nc import (
+from plugins.wind_processing.common.wind_municipality_nc import (
     read_municipality_dict,
     write_municipality_nc,
 )

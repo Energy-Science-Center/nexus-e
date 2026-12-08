@@ -4,8 +4,8 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from src.plugins.upload_res_data import rename_csv_columns
-from src.plugins.upload_res_data.rename_csv_columns import (
+from plugins.upload_res_data import rename_csv_columns
+from plugins.upload_res_data.rename_csv_columns import (
     _apply_rename_and_order,
     _assign_gen_idprofile,
     _detect_file_type,

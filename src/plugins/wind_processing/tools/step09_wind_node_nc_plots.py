@@ -20,9 +20,9 @@ import numpy as np
 import pandas as pd
 from matplotlib.ticker import MaxNLocator
 
-from src.plugins.wind_processing.common.wind_constants import CF_BIN_DISPLAY_LABELS
-from src.plugins.wind_processing.common.wind_step_logging import configure_step_logging
-from src.plugins.wind_processing.tools.step08_wind_node_nc_summary import (
+from plugins.wind_processing.common.wind_constants import CF_BIN_DISPLAY_LABELS
+from plugins.wind_processing.common.wind_step_logging import configure_step_logging
+from plugins.wind_processing.tools.step08_wind_node_nc_summary import (
     SUMMARY_FILE_PREFIX,
     TOTAL_LABEL,
 )

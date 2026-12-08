@@ -3,7 +3,7 @@ import logging
 import pandas as pd
 import pytest
 
-from src.plugins.wind_processing.nexus_input.wind_matching_validation import (
+from plugins.wind_processing.nexus_input.wind_matching_validation import (
     log_unmatched_summary,
     write_matching_report,
 )

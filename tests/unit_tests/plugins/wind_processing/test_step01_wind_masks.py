@@ -5,7 +5,7 @@ import pytest
 import rasterio
 from rasterio.transform import from_origin
 
-from src.plugins.wind_processing.preprocessing.step01_wind_masks import (
+from plugins.wind_processing.preprocessing.step01_wind_masks import (
     apply_landscape_mask,
     build_mask_jobs,
     remap_excluded_classes,

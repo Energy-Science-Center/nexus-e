@@ -18,8 +18,8 @@ import pytest
 from pyomo.environ import (ConcreteModel, NonNegativeReals, Param, Set,
                            Suffix, Var, value)
 
-import src.plugins.centiv.cgep.min_local_gen as min_local_gen
-from src.plugins.centiv.cgep.min_local_gen import (FloorAlreadyUnreachable, MalformedSeason,
+import plugins.centiv.cgep.min_local_gen as min_local_gen
+from plugins.centiv.cgep.min_local_gen import (FloorAlreadyUnreachable, MalformedSeason,
                            PotentialSource, UnknownCountry,
                            UnmatchedTechnologies)
 

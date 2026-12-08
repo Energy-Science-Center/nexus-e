@@ -2,7 +2,7 @@ from pathlib import Path
 import pytest
 import shutil
 
-from src.plugins.postprocess import results_context
+from plugins.postprocess import results_context
 
 class TestResultsContext():
 

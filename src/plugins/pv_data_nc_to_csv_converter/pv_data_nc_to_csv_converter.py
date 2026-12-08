@@ -9,14 +9,14 @@ import xarray as xr
 
 import nexus_e_interface
 
-from src.plugins.pv_data_nc_to_csv_converter.aggregate_generators import (
+from plugins.pv_data_nc_to_csv_converter.aggregate_generators import (
     get_aggregated_generators,
     read_aggregation_groups,
 )
-from src.plugins.pv_data_nc_to_csv_converter.config import Config, PvType
-from src.plugins.pv_data_nc_to_csv_converter.constants import VORONOI_LOOKUP_FILE
-from src.plugins.pv_data_nc_to_csv_converter.generator_reduction import apply_generator_number_reduction
-from src.plugins.pv_data_nc_to_csv_converter.gens import (
+from plugins.pv_data_nc_to_csv_converter.config import Config, PvType
+from plugins.pv_data_nc_to_csv_converter.constants import VORONOI_LOOKUP_FILE
+from plugins.pv_data_nc_to_csv_converter.generator_reduction import apply_generator_number_reduction
+from plugins.pv_data_nc_to_csv_converter.gens import (
     PvGenerator,
     build_generator_table,
     get_agripv_generators,
@@ -28,7 +28,7 @@ from src.plugins.pv_data_nc_to_csv_converter.gens import (
     raise_for_unknown_buses,
     write_generator_table,
 )
-from src.plugins.pv_data_nc_to_csv_converter.input_data import (
+from plugins.pv_data_nc_to_csv_converter.input_data import (
     Bus,
     find_input_file,
     read_bus_table,
@@ -36,9 +36,9 @@ from src.plugins.pv_data_nc_to_csv_converter.input_data import (
     read_pv_dataset,
     read_unit_to_bus_name,
 )
-from src.plugins.pv_data_nc_to_csv_converter.profiles import build_profile_table, write_profile_table
-from src.plugins.pv_data_nc_to_csv_converter.rooftop import fill_missing_orientations, get_rooftop_generators
-from src.plugins.pv_data_nc_to_csv_converter.validation import validate_output_files
+from plugins.pv_data_nc_to_csv_converter.profiles import build_profile_table, write_profile_table
+from plugins.pv_data_nc_to_csv_converter.rooftop import fill_missing_orientations, get_rooftop_generators
+from plugins.pv_data_nc_to_csv_converter.validation import validate_output_files
 
 
 class PVDataNCtoCSVConverter(nexus_e_interface.Plugin):

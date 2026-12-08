@@ -11,12 +11,12 @@ from pathlib import Path
 import nexus_e_interface
 import pytest
 
-from src.plugins.pv_climatedata_processor import ClimateDataProcessor
-from src.plugins.pv_climatedata_processor import climate_data_processor as processor
-from src.plugins.pv_climatedata_processor import paths
-from src.plugins.pv_climatedata_processor import technologies
+from plugins.pv_climatedata_processor import ClimateDataProcessor
+from plugins.pv_climatedata_processor import climate_data_processor as processor
+from plugins.pv_climatedata_processor import paths
+from plugins.pv_climatedata_processor import technologies
 
-from src.plugins.pv_climatedata_processor.technologies.profile import TechnologyInputs
+from plugins.pv_climatedata_processor.technologies.profile import TechnologyInputs
 
 from .conftest import no_default
 
@@ -1104,7 +1104,7 @@ class TestTheOrchestratorLogsThroughItsOwnLogger:
         # Arrange
         record_steps(monkeypatch)
         sut = make_processor(rcp_scenarios=["RCP85"])
-        logger = "src.plugins.pv_climatedata_processor.climate_data_processor"
+        logger = "plugins.pv_climatedata_processor.climate_data_processor"
 
         # Act
         with caplog.at_level(logging.INFO):

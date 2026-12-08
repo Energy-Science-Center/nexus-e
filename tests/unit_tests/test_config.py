@@ -4,7 +4,7 @@ from pathlib import Path
 import shutil
 import pytest
 import tomli
-import src.nexus_e.config as config
+import nexus_e.config as config
 
 TEST_DATA_FOLDER = Path() / "tests" / "tmp"
 """Everything in this folder is deleted after running the tests"""

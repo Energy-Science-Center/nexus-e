@@ -10,8 +10,8 @@ import pytest
 from sqlalchemy import create_engine
 from sqlalchemy.engine import Engine
 
-from src.plugins.export_results.exporter import Run, SourceTableError
-from src.plugins.export_results.storage_volumes import (
+from plugins.export_results.exporter import Run, SourceTableError
+from plugins.export_results.storage_volumes import (
     MW_PER_GW,
     POWER_TOLERANCE_MW,
     UNIT_COLUMNS,

@@ -10,18 +10,18 @@ from types import SimpleNamespace
 import pandas as pd
 import pytest
 
-from src.plugins.pv_climatedata_processor import (
+from plugins.pv_climatedata_processor import (
     definitions,
     gens_aggregation,
     gens_costs,
     gens_table,
     technologies,
 )
-from src.plugins.pv_climatedata_processor.paths import (
+from plugins.pv_climatedata_processor.paths import (
     MODULE_DIR,
     grid_bus_table,
 )
-from src.plugins.pv_climatedata_processor.technologies import (
+from plugins.pv_climatedata_processor.technologies import (
     TECHNOLOGIES,
 )
 from .conftest import (

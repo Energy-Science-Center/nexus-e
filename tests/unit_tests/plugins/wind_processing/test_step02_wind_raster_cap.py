@@ -5,13 +5,13 @@ import pytest
 import rasterio
 from rasterio.transform import from_origin
 
-from src.plugins.wind_processing.preprocessing import step02_wind_raster_cap
-from src.plugins.wind_processing.preprocessing.step02_wind_raster_cap import (
+from plugins.wind_processing.preprocessing import step02_wind_raster_cap
+from plugins.wind_processing.preprocessing.step02_wind_raster_cap import (
     N_BANDS,
     cap_cf_tif,
     compute_mean_min_tif,
 )
-from src.plugins.wind_processing.common.wind_cf import asymptotic_cap_cf
+from plugins.wind_processing.common.wind_cf import asymptotic_cap_cf
 
 NODATA = -1.0
 CAP = 0.30

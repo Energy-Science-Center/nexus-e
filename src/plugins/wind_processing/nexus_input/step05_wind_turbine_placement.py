@@ -26,19 +26,19 @@ from scipy.ndimage import distance_transform_edt
 from datetime import datetime
 from rasterio.enums import Resampling
 
-from src.plugins.wind_processing.common.wind_config import Turbine
-from src.plugins.wind_processing.common.wind_constants import (
+from plugins.wind_processing.common.wind_config import Turbine
+from plugins.wind_processing.common.wind_constants import (
     HOURS_PER_YEAR,
     N_TURBINE_BANDS,
     SWISS_CRS,
     TURBINE_PLACEMENT_FILE_NAME,
     TURBINE_SPACING_ROTOR_DIAMETERS,
 )
-from src.plugins.wind_processing.nexus_input.wind_placement_municipality_summary import (
+from plugins.wind_processing.nexus_input.wind_placement_municipality_summary import (
     calculate_municipality_statistics,
     write_combined_summary,
 )
-from src.plugins.wind_processing.common.wind_step_logging import configure_step_logging
+from plugins.wind_processing.common.wind_step_logging import configure_step_logging
 
 
 # =============================================================================

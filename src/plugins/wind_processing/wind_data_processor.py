@@ -37,11 +37,11 @@ import calendar
 
 import nexus_e_interface
 
-from src.plugins.wind_processing.common.wind_config import (
+from plugins.wind_processing.common.wind_config import (
     config_from_parameters, 
     Config
 )
-from src.plugins.wind_processing.common.wind_constants import (
+from plugins.wind_processing.common.wind_constants import (
     CF_CAP_THRESHOLD,
     DEBUG_FOLDER_NAME,
     HOURS_PER_LEAP_YEAR,
@@ -54,18 +54,18 @@ from src.plugins.wind_processing.common.wind_constants import (
     TURBINE_FOLDER_NAME,
     WIND_ATLAS_FOLDER_NAME,
 )
-from src.plugins.wind_processing.preprocessing import (
+from plugins.wind_processing.preprocessing import (
     step01_wind_masks,
     step02_wind_raster_cap,
     step03_wind_municipality_csv_to_nc,
     step04_wind_municipality_cap,
 )
-from src.plugins.wind_processing.nexus_input import (
+from plugins.wind_processing.nexus_input import (
     step05_wind_turbine_placement,
     step06_wind_node_nc,
     step07_wind_node_nc_to_nexuse,
 )
-from src.plugins.wind_processing.tools import (
+from plugins.wind_processing.tools import (
     step08_wind_node_nc_summary,
     step09_wind_node_nc_plots,
     step10_wind_capacity_potential,
@@ -401,10 +401,10 @@ class WindDataProcessor(nexus_e_interface.Plugin):
     @staticmethod
     def _write_municipality_summary(nc_path: Path, turbine_type: str, year: int) -> None:
         """Write the summary Excel of an existing municipality NetCDF next to it."""
-        from src.plugins.wind_processing.preprocessing.step03_wind_municipality_csv_to_nc import (
+        from plugins.wind_processing.preprocessing.step03_wind_municipality_csv_to_nc import (
             MunicipalityWindDataProcessor,
         )
-        from src.plugins.wind_processing.common.wind_municipality_summary import (
+        from plugins.wind_processing.common.wind_municipality_summary import (
             save_summary_excel,
         )
 

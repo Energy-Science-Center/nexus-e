@@ -9,17 +9,17 @@ from types import ModuleType, SimpleNamespace
 import pandas as pd
 import pytest
 
-from src.plugins.pv_climatedata_processor import (
+from plugins.pv_climatedata_processor import (
     gens_aggregation,
     gens_costs,
     gens_table,
     profiles_table,
     technologies,
 )
-from src.plugins.pv_climatedata_processor.technologies.historic_reference_files import (
+from plugins.pv_climatedata_processor.technologies.historic_reference_files import (
     locate_historic_reference,
 )
-from src.plugins.pv_climatedata_processor.technologies.profile import (
+from plugins.pv_climatedata_processor.technologies.profile import (
     NameGrammar,
 )
 from .conftest import (

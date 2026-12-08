@@ -5,7 +5,7 @@ import re
 
 import pytest
 
-from src.plugins.pv_climatedata_processor import paths
+from plugins.pv_climatedata_processor import paths
 
 
 class TestRunFolder:

@@ -10,12 +10,12 @@ from types import ModuleType
 import pandas as pd
 import pytest
 
-from src.plugins.pv_climatedata_processor import definitions
-from src.plugins.pv_climatedata_processor import gens_aggregation
-from src.plugins.pv_climatedata_processor import gens_table
-from src.plugins.pv_climatedata_processor import paths
-from src.plugins.pv_climatedata_processor import profiles_table
-from src.plugins.pv_climatedata_processor import technologies
+from plugins.pv_climatedata_processor import definitions
+from plugins.pv_climatedata_processor import gens_aggregation
+from plugins.pv_climatedata_processor import gens_table
+from plugins.pv_climatedata_processor import paths
+from plugins.pv_climatedata_processor import profiles_table
+from plugins.pv_climatedata_processor import technologies
 from .conftest import (
     GEN_DEFAULTS,
     PROFILE_DEFAULTS,

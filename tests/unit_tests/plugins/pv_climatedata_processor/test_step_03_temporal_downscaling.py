@@ -15,7 +15,7 @@ import numpy as np
 import pandas as pd
 import pytest
 import xarray as xr
-from src.plugins.pv_climatedata_processor import technologies
+from plugins.pv_climatedata_processor import technologies
 from .conftest import ROOFTOP, step_03_config
 
 BUS = "Test_Bus_220"

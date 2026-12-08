@@ -1,7 +1,7 @@
 import pandas as pd
 import pytest
 
-from src.plugins.wind_processing.nexus_input.wind_placement_municipality_summary import (
+from plugins.wind_processing.nexus_input.wind_placement_municipality_summary import (
     calculate_municipality_statistics,
     write_combined_summary,
 )

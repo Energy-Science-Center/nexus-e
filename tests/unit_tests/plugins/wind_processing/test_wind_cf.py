@@ -1,8 +1,8 @@
 import numpy as np
 import pytest
 
-from src.plugins.wind_processing.common.wind_constants import CF_CAP_THRESHOLD
-from src.plugins.wind_processing.common.wind_cf import asymptotic_cap_cf, get_cf_category
+from plugins.wind_processing.common.wind_constants import CF_CAP_THRESHOLD
+from plugins.wind_processing.common.wind_cf import asymptotic_cap_cf, get_cf_category
 
 
 class TestGetCfCategory:

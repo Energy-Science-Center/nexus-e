@@ -7,7 +7,7 @@ from types import ModuleType
 
 import pytest
 
-from src.plugins.pv_climatedata_processor import (
+from plugins.pv_climatedata_processor import (
     technologies,
 )
 from .conftest import (

@@ -39,7 +39,7 @@ class TestPluginContract:
         """What the framework shows for the module; hard-coded, not read back
         from `Config`."""
         # Arrange
-        sut = ClimateDataProcessor(config={})
+        sut = ClimateDataProcessor(parameters={})
 
         # Act
         result = sut.get_default_parameters()
@@ -82,7 +82,7 @@ class TestPluginContract:
     def test_the_module_accepts_a_scenario_argument(self) -> None:
         """The plug-in contract passes a Scenario, which the module accepts."""
         # Act
-        sut = ClimateDataProcessor(config={}, scenario=None)
+        sut = ClimateDataProcessor(parameters={}, scenario=None)
 
         # Assert
         assert isinstance(sut, nexus_e_interface.Plugin)
@@ -354,7 +354,7 @@ class TestConfigValidation:
     )
     def test_a_valid_configuration_is_accepted(self, parameters: dict) -> None:
         # Act & Assert: construction raises nothing
-        ClimateDataProcessor(config=parameters)
+        ClimateDataProcessor(parameters=parameters)
 
     @pytest.mark.parametrize(
         ("parameters", "message"),
@@ -392,7 +392,7 @@ class TestConfigValidation:
         the step that writes it."""
         # Act & Assert
         with pytest.raises(ValueError, match=re.escape(message)):
-            ClimateDataProcessor(config=parameters)
+            ClimateDataProcessor(parameters=parameters)
 
     def test_validation_alone_may_check_a_zengarden_export(self) -> None:
         """Step 05 can re-check an export an earlier run wrote."""
@@ -409,7 +409,7 @@ class TestConfigValidation:
         """A misspelled key is refused, rather than leaving its setting at its default."""
         # Act & Assert
         with pytest.raises(TypeError):
-            ClimateDataProcessor(config={"any_unknown_key": ["RCP45"]})
+            ClimateDataProcessor(parameters={"any_unknown_key": ["RCP45"]})
 
     @pytest.mark.parametrize(
         ("parameters", "expected_error"),
@@ -442,7 +442,7 @@ class TestConfigValidation:
         accepted values a ValueError."""
         # Act & Assert
         with pytest.raises(expected_error):
-            ClimateDataProcessor(config=parameters)
+            ClimateDataProcessor(parameters=parameters)
 
 
 class TestTheReferenceIsCheckedWhenConfigured:
@@ -492,7 +492,7 @@ class TestTheReferenceIsCheckedWhenConfigured:
     ) -> None:
         # Arrange
         calls = record_steps(monkeypatch)
-        sut = ClimateDataProcessor(config={
+        sut = ClimateDataProcessor(parameters={
             "path_technology_references": {"rooftop": str(tmp_path / "absent.nc")},
         })
         message = f"rooftop: historic reference file not found: {tmp_path / 'absent.nc'}"
@@ -634,7 +634,7 @@ class TestStep01SettingsReachThePlaylist:
     ) -> None:
         # Arrange
         calls = record_steps(monkeypatch)
-        sut = ClimateDataProcessor(config=playlist)
+        sut = ClimateDataProcessor(parameters=playlist)
 
         # Act
         sut.map_meteogrid_to_buses()
@@ -672,7 +672,7 @@ class TestTheClimateFileTemplate:
 
         # Act & Assert
         with pytest.raises(ValueError, match=re.escape(message)):
-            ClimateDataProcessor(config={"climate_file_template": template})
+            ClimateDataProcessor(parameters={"climate_file_template": template})
 
 
 class TestTheClimateSourceYears:
@@ -684,7 +684,7 @@ class TestTheClimateSourceYears:
         # Arrange
         calls = record_steps(monkeypatch)
         years = {"RCP26": [2018, 2031, 2041, 2051]}
-        sut = ClimateDataProcessor(config={"climate_source_years": years})
+        sut = ClimateDataProcessor(parameters={"climate_source_years": years})
 
         # Act
         sut.map_meteogrid_to_buses()
@@ -735,7 +735,7 @@ class TestTheCalibrationYears:
     ) -> None:
         # Arrange
         calls = record_steps(monkeypatch)
-        sut = ClimateDataProcessor(config={"calibration_years": [2015, 2030]})
+        sut = ClimateDataProcessor(parameters={"calibration_years": [2015, 2030]})
 
         # Act
         sut.filter_and_scale_climate_data()
@@ -819,7 +819,7 @@ class TestStep03UsesTheConfiguredWorkerCount:
         """Step 03 runs as many workers as `n_workers` names."""
         # Arrange
         calls = record_steps(monkeypatch)
-        sut = ClimateDataProcessor(config={"n_workers": 3})
+        sut = ClimateDataProcessor(parameters={"n_workers": 3})
 
         # Act
         sut.downscale_to_hourly_profiles()

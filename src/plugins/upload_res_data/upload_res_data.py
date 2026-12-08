@@ -114,13 +114,14 @@ class RESDataUploader(nexus_e_interface.Plugin):
         category (cat1 = highest capacity factor, cat5 = lowest); e.g. 'cat:(1-3)' keeps
         cat1-cat3 sites and drops cat4/cat5.
     """
-    def __init__(self, config: dict[str, Any], scenario: Optional[nexus_e_interface.Scenario] = None) -> None:
-        self.__settings = Config(**config)
+    def __init__(self, parameters: dict[str, Any], scenario: Optional[nexus_e_interface.Scenario] = None) -> None:
+        self.__settings = Config(**parameters)
         self.__renewable_plans = {}
         self.__hydro_plans = {}
         self.__collecting_renewable_plans = False
 
-    def get_default_config(self) -> dict[str, Any]:
+    @classmethod
+    def get_default_parameters(cls) -> dict[str, Any]:
         return Config().__dict__
 
     def _copy_database(self) -> str:

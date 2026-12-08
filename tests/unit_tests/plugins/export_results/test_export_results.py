@@ -1082,7 +1082,7 @@ class TestPluginConfig:
         config = self.valid_config()
 
         # Act
-        plugin = NexusePlugin(config=config)
+        plugin = NexusePlugin(parameters=config)
 
         # Assert
         assert plugin.runs[0].year == 2050
@@ -1093,7 +1093,7 @@ class TestPluginConfig:
 
         # Act & Assert
         with pytest.raises(ConfigurationError):
-            NexusePlugin(config=config)
+            NexusePlugin(parameters=config)
 
     def test_missing_results_folder_raises(self):
         # Arrange
@@ -1101,7 +1101,7 @@ class TestPluginConfig:
 
         # Act & Assert
         with pytest.raises(ConfigurationError):
-            NexusePlugin(config=config)
+            NexusePlugin(parameters=config)
 
     def test_missing_runs_raise(self):
         # Arrange
@@ -1109,7 +1109,7 @@ class TestPluginConfig:
 
         # Act & Assert
         with pytest.raises(ConfigurationError):
-            NexusePlugin(config=config)
+            NexusePlugin(parameters=config)
 
     def test_misspelled_run_key_lists_the_expected_keys(self):
         # Arrange
@@ -1119,7 +1119,7 @@ class TestPluginConfig:
         # Act & Assert
         expected_message = 'export_results: each [[modules.parameters.runs]] entry needs exactly the keys schema, input_database, scenario_name, scenario_variant and year. Original error: '
         with pytest.raises(ConfigurationError, match=re.escape(expected_message) + ".*"):
-            NexusePlugin(config=config)
+            NexusePlugin(parameters=config)
 
     def test_year_arrives_as_string_from_toml(self):
         # Arrange
@@ -1127,7 +1127,7 @@ class TestPluginConfig:
         config = self.valid_config(runs=runs)
 
         # Act
-        plugin = NexusePlugin(config=config)
+        plugin = NexusePlugin(parameters=config)
 
         # Assert
         assert plugin.runs[0].year == 2050
@@ -1137,7 +1137,7 @@ class TestPluginConfig:
         config = self.valid_config(export_format="cross")
 
         # Act
-        plugin = NexusePlugin(config=config)
+        plugin = NexusePlugin(parameters=config)
 
         # Assert
         assert plugin.settings.export_format is Format.CROSS
@@ -1148,14 +1148,14 @@ class TestPluginConfig:
 
         # Act & Assert
         with pytest.raises(ConfigurationError):
-            NexusePlugin(config=config)
+            NexusePlugin(parameters=config)
 
     def test_discount_percent_arrives_as_string_from_toml(self):
         # Arrange
         config = self.valid_config(system_costs_discount_percent="7")
 
         # Act
-        plugin = NexusePlugin(config=config)
+        plugin = NexusePlugin(parameters=config)
 
         # Assert
         assert plugin.settings.system_costs_discount_percent == 7
@@ -1166,14 +1166,14 @@ class TestPluginConfig:
 
         # Act & Assert
         with pytest.raises(ConfigurationError):
-            NexusePlugin(config=config)
+            NexusePlugin(parameters=config)
 
     def test_file_format_strings_are_coerced(self):
         # Arrange
         config = self.valid_config(file_formats=["parquet"])
 
         # Act
-        plugin = NexusePlugin(config=config)
+        plugin = NexusePlugin(parameters=config)
 
         # Assert
         assert plugin.settings.file_formats == [FileFormat.PARQUET]
@@ -1183,7 +1183,7 @@ class TestPluginConfig:
         config = self.valid_config()
 
         # Act
-        plugin = NexusePlugin(config=config)
+        plugin = NexusePlugin(parameters=config)
 
         # Assert
         assert plugin.settings.file_formats == [FileFormat.CSV, FileFormat.PARQUET]
@@ -1195,7 +1195,7 @@ class TestPluginConfig:
         # Act & Assert
         expected_message = "export_results: file_formats must be a list drawn from ['csv', 'parquet']; got ['csv', 'any_unknown_format']."
         with pytest.raises(ConfigurationError, match=re.escape(expected_message)):
-            NexusePlugin(config=config)
+            NexusePlugin(parameters=config)
 
     def test_empty_file_formats_raise(self):
         # Arrange
@@ -1203,11 +1203,11 @@ class TestPluginConfig:
 
         # Act & Assert
         with pytest.raises(ConfigurationError):
-            NexusePlugin(config=config)
+            NexusePlugin(parameters=config)
 
     def test_get_default_config_exposes_the_parameters(self):
         # Arrange
-        plugin = NexusePlugin(config=self.valid_config())
+        plugin = NexusePlugin(parameters=self.valid_config())
 
         # Act
         defaults = plugin.get_default_parameters()

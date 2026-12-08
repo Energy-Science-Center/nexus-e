@@ -479,7 +479,7 @@ class ClimateDataProcessor(nexus_e_interface.Plugin):
 
     def __init__(
         self,
-        config: dict[str, Any],
+        parameters: dict[str, Any],
         scenario: nexus_e_interface.Scenario = None,
     ) -> None:
         """Build the module from its playlist section.
@@ -489,9 +489,10 @@ class ClimateDataProcessor(nexus_e_interface.Plugin):
         """
         # Passed straight through: an unknown key is a mistake in the playlist, and
         # must not be dropped silently.
-        self.__settings = Config(**config)
+        self.__settings = Config(**parameters)
 
-    def get_default_parameters(self) -> dict[str, Any]:
+    @classmethod
+    def get_default_parameters(cls) -> dict[str, Any]:
         """Return the module's default parameters, as the plug-in contract requires."""
         return dataclasses.asdict(Config())
 

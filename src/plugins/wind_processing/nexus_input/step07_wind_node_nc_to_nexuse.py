@@ -21,12 +21,12 @@ import numpy as np
 import pandas as pd
 import xarray as xr
 
-from src.plugins.wind_processing.common.wind_constants import (
+from plugins.wind_processing.common.wind_constants import (
     HOURS_PER_YEAR,
     NODE_NC_PREFIX,
     TURBINE_FOLDER_NAME,
 )
-from src.plugins.wind_processing.common.wind_step_logging import configure_step_logging
+from plugins.wind_processing.common.wind_step_logging import configure_step_logging
 
 COST_DATA_DIR = Path(__file__).parents[2] / "update_inv_costs" / "cost_data"
 

@@ -8,10 +8,10 @@ from pathlib import Path
 import pandas as pd
 import pytest
 
-from src.plugins.pv_climatedata_processor import (
+from plugins.pv_climatedata_processor import (
     gens_costs,
 )
-from src.plugins.pv_climatedata_processor.gens_costs import ClassCosts
+from plugins.pv_climatedata_processor.gens_costs import ClassCosts
 from .conftest import (
     REAL_CONFIGURATION,
     build_gens_costs,

@@ -7,8 +7,8 @@ import pyarrow.parquet as pq
 import pyomo.environ as pyo
 import logging
 
-import src.plugins.centiv.cgep.fleet_capacity as fleet_capacity
-import src.plugins.centiv.cgep.min_local_gen as min_local_gen
+import plugins.centiv.cgep.fleet_capacity as fleet_capacity
+import plugins.centiv.cgep.min_local_gen as min_local_gen
 
 LABELLED_SUFFIX = "_labelled"
 """Distinguishes these tables from the raw dump beside them: that writes

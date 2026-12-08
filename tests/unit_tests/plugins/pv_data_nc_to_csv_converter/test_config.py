@@ -2,7 +2,7 @@ from pathlib import Path
 
 import pytest
 
-from src.plugins.pv_data_nc_to_csv_converter.config import MODULE_DIR, Config, PvType
+from plugins.pv_data_nc_to_csv_converter.config import MODULE_DIR, Config, PvType
 
 
 class TestFromParameters:

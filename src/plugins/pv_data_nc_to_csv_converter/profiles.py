@@ -8,8 +8,8 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from src.plugins.pv_data_nc_to_csv_converter.constants import WH_PER_MWH, OutputFiles
-from src.plugins.pv_data_nc_to_csv_converter.gens import PvGenerator
+from plugins.pv_data_nc_to_csv_converter.constants import WH_PER_MWH, OutputFiles
+from plugins.pv_data_nc_to_csv_converter.gens import PvGenerator
 
 
 def build_profile_table(generators: list[PvGenerator], climate_year: int) -> pd.DataFrame:

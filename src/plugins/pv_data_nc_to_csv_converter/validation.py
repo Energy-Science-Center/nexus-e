@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from src.plugins.pv_data_nc_to_csv_converter.constants import CAPACITY_COLUMN, OutputFiles
+from plugins.pv_data_nc_to_csv_converter.constants import CAPACITY_COLUMN, OutputFiles
 
 
 def validate_output_files(output_folder: Path, output_files: OutputFiles) -> None:

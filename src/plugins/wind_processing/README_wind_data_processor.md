@@ -1,7 +1,7 @@
 # wind_data_processor
 
 Orchestrates the wind processing — from raw spatial masks and municipal CSV profiles to Nexus-e-ready `gens.csv` and `profiles.csv` files, and the analysis of the results.
-**Input settings**: `modules_playlists/wind_data_processor.toml`
+**Input settings**: `modules_playlists/wind_processing.toml`
 
 ---
 
@@ -20,7 +20,7 @@ Then run from the project root:
 python .\nexus_e\app.py
 ```
 
-**Settings.** `modules_playlists/wind_data_processor.toml` holds what changes per run. Everything else (turbines, mask pairs, wind raster files, wind atlas files, folder names, cost technology) defaults to the value declared on the matching field of `Config` in `common/wind_config.py`, which the playlist may override per key; a key without a default that is missing from the playlist stops the run with an error naming it. Only `wind_placement_tif` may be left out. `Config`'s fields and their docstrings describe every key.
+**Settings.** `modules_playlists/wind_processing.toml` holds what changes per run. Everything else (turbines, mask pairs, wind raster files, wind atlas files, folder names, cost technology) defaults to the value declared on the matching field of `Config` in `common/wind_config.py`, which the playlist may override per key; a key without a default that is missing from the playlist stops the run with an error naming it. Only `wind_placement_tif` may be left out. `Config`'s fields and their docstrings describe every key.
 
 **Keys of the playlist:**
 

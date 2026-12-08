@@ -7,9 +7,9 @@ import pandas as pd
 import pytest
 import xarray as xr
 
-import src.plugins.pv_data_nc_to_csv_converter.pv_data_nc_to_csv_converter as converter_module
-from src.plugins.pv_data_nc_to_csv_converter.config import MODULE_DIR
-from src.plugins.pv_data_nc_to_csv_converter.pv_data_nc_to_csv_converter import PVDataNCtoCSVConverter
+import plugins.pv_data_nc_to_csv_converter.pv_data_nc_to_csv_converter as converter_module
+from plugins.pv_data_nc_to_csv_converter.config import MODULE_DIR
+from plugins.pv_data_nc_to_csv_converter.pv_data_nc_to_csv_converter import PVDataNCtoCSVConverter
 
 HOURS_PER_YEAR = 8760
 UNIT = 4

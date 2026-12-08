@@ -18,26 +18,26 @@ import pandas as pd
 import pytest
 import xarray as xr
 
-from src.plugins.pv_climatedata_processor.gens_costs import ClassCosts, GensCosts
-from src.plugins.pv_climatedata_processor.paths import (
+from plugins.pv_climatedata_processor.gens_costs import ClassCosts, GensCosts
+from plugins.pv_climatedata_processor.paths import (
     DEFAULT_ROOFTOP_HISTORIC_REFERENCE,
     DEFAULT_SUBSTATION_SHAPEFILE,
     MODULE_DIR,
 )
-from src.plugins.pv_climatedata_processor.technologies import (
+from plugins.pv_climatedata_processor.technologies import (
     TECHNOLOGIES,
 )
-from src.plugins.pv_climatedata_processor.technologies import historic_reference_files
-from src.plugins.pv_climatedata_processor.technologies.profile import TechnologyProfile
-from src.plugins.pv_climatedata_processor.technologies.rooftop import (
+from plugins.pv_climatedata_processor.technologies import historic_reference_files
+from plugins.pv_climatedata_processor.technologies.profile import TechnologyProfile
+from plugins.pv_climatedata_processor.technologies.rooftop import (
     ROOFTOP_GENERATOR_NAMES,
 )
-from src.plugins.pv_climatedata_processor.step_02_filter_and_scale import Step02Config
-from src.plugins.pv_climatedata_processor.step_03_temporal_downscaling import Step03Config
-from src.plugins.pv_climatedata_processor.step_04_nexus_gen_and_profile import Step04Config
-from src.plugins.pv_climatedata_processor.step_05_validation import Step05Config
+from plugins.pv_climatedata_processor.step_02_filter_and_scale import Step02Config
+from plugins.pv_climatedata_processor.step_03_temporal_downscaling import Step03Config
+from plugins.pv_climatedata_processor.step_04_nexus_gen_and_profile import Step04Config
+from plugins.pv_climatedata_processor.step_05_validation import Step05Config
 
-PACKAGE = "src.plugins.pv_climatedata_processor"
+PACKAGE = "plugins.pv_climatedata_processor"
 
 
 @pytest.fixture(autouse=True)

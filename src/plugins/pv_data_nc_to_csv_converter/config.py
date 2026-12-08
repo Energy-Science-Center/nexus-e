@@ -5,7 +5,7 @@ from dataclasses import dataclass, fields
 from enum import Enum
 from pathlib import Path
 
-from src.plugins.pv_data_nc_to_csv_converter.constants import (
+from plugins.pv_data_nc_to_csv_converter.constants import (
     AGGREGATED_OUTPUT_FOLDER,
     AGGREGATION_SCENARIO_FOLDER,
     ALPINE_SCENARIO_FILE_PREFIX,

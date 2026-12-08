@@ -3,8 +3,8 @@ from dataclasses import replace
 import numpy as np
 import pytest
 
-from src.plugins.pv_data_nc_to_csv_converter.gens import PvGenerator
-from src.plugins.pv_data_nc_to_csv_converter.profiles import build_profile_table
+from plugins.pv_data_nc_to_csv_converter.gens import PvGenerator
+from plugins.pv_data_nc_to_csv_converter.profiles import build_profile_table
 
 
 def generator(name: str, bus_name: str = "CH_Airolo_220", hourly_energy_wh: list[float] | None = None,

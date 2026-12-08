@@ -7,7 +7,7 @@ import pandas as pd
 import pytest
 import xarray as xr
 
-from src.plugins.pv_climatedata_processor import winter_shares
+from plugins.pv_climatedata_processor import winter_shares
 from .conftest import CALIBRATION_YEARS, ROOFTOP
 
 

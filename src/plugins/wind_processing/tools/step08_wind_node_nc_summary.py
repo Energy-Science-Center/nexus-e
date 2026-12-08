@@ -19,11 +19,11 @@ import numpy as np
 import pandas as pd
 import xarray as xr
 
-from src.plugins.wind_processing.common.wind_constants import (
+from plugins.wind_processing.common.wind_constants import (
     CF_BIN_DISPLAY_LABELS,
     NODE_NC_PREFIX,
 )
-from src.plugins.wind_processing.common.wind_step_logging import configure_step_logging
+from plugins.wind_processing.common.wind_step_logging import configure_step_logging
 
 TOTAL_LABEL = "total"
 SUMMARY_FILE_PREFIX = "summary_all_datasets_"

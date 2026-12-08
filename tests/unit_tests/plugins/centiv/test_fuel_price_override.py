@@ -5,8 +5,8 @@ from pathlib import Path
 
 import pytest
 
-import src.plugins.centiv.cgep.fuel_price_override as fuel_price_override
-from src.plugins.centiv.cgep.fuel_price_override import (
+import plugins.centiv.cgep.fuel_price_override as fuel_price_override
+from plugins.centiv.cgep.fuel_price_override import (
     DuplicateOverrideError,
     FuelPriceOverride,
     FuelPriceRow,

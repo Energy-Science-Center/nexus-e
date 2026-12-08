@@ -21,9 +21,9 @@ from pathlib import Path
 import geopandas as gpd
 import pandas as pd
 
-from src.plugins.wind_processing.common.wind_cf import get_cf_category
-from src.plugins.wind_processing.common.wind_constants import TURBINE_PLACEMENT_PREFIX
-from src.plugins.wind_processing.common.wind_step_logging import configure_step_logging
+from plugins.wind_processing.common.wind_cf import get_cf_category
+from plugins.wind_processing.common.wind_constants import TURBINE_PLACEMENT_PREFIX
+from plugins.wind_processing.common.wind_step_logging import configure_step_logging
 
 logger = logging.getLogger(__name__)
 

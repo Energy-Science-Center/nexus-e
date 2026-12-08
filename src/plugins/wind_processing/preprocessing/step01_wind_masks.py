@@ -32,7 +32,7 @@ Each (biodiversity, landscape) pair in processing.combined_masks_pairs is writte
 paths.masks_combined_path as <name>.tif.
 
 Called by the orchestrator wind_data_processor with a config dict built from the playlist
-(see modules_playlists/wind_data_processor.toml).
+(see modules_playlists/wind_processing.toml).
 """
 
 import logging
@@ -43,8 +43,8 @@ import rasterio
 from rasterio.crs import CRS
 from rasterio.warp import Resampling, calculate_default_transform, reproject
 
-from src.plugins.wind_processing.common.wind_constants import BIO_CLASSES_EXCLUDED
-from src.plugins.wind_processing.common.wind_step_logging import configure_step_logging
+from plugins.wind_processing.common.wind_constants import BIO_CLASSES_EXCLUDED
+from plugins.wind_processing.common.wind_step_logging import configure_step_logging
 
 logger = logging.getLogger(__name__)
 

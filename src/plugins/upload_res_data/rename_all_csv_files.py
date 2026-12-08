@@ -31,7 +31,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from nexus_e.config import TomlFile
-from src.plugins.upload_res_data.rename_csv_columns import (
+from plugins.upload_res_data.rename_csv_columns import (
     BACKUP_FOLDER_NAME,
     preview_res_csv,
     rename_res_csv,

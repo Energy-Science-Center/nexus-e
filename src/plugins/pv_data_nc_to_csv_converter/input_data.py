@@ -9,7 +9,7 @@ import netCDF4
 import pandas as pd
 import xarray as xr
 
-from src.plugins.pv_data_nc_to_csv_converter.constants import (
+from plugins.pv_data_nc_to_csv_converter.constants import (
     FEB_29_FIRST_HOUR,
     HOURS_PER_DAY,
     HOURS_PER_YEAR,

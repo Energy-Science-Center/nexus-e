@@ -16,7 +16,7 @@ from pathlib import Path
 import pandas as pd
 import pytest
 
-from src.plugins.export_results.cross import (
+from plugins.export_results.cross import (
     BOUNDS_COLUMNS,
     CONSUMPTION_DIMENSION,
     CROSS_SUBMISSION_COLUMNS,
@@ -42,8 +42,8 @@ from src.plugins.export_results.cross import (
     submission_table,
     system_cost_records,
 )
-from src.plugins.export_results import NexusePlugin
-from src.plugins.export_results.exporter import (
+from plugins.export_results import NexusePlugin
+from plugins.export_results.exporter import (
     Config,
     ConfigurationError,
     FileFormat,

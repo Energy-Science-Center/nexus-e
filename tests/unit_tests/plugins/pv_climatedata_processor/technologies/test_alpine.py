@@ -16,9 +16,9 @@ import pandas as pd
 import pytest
 import xarray as xr
 
-from src.plugins.pv_climatedata_processor import technologies
-from src.plugins.pv_climatedata_processor.technologies import alpine, historic_reference_files
-from src.plugins.pv_climatedata_processor.technologies.profile import DEFAULT_TECHNOLOGY_INPUTS
+from plugins.pv_climatedata_processor import technologies
+from plugins.pv_climatedata_processor.technologies import alpine, historic_reference_files
+from plugins.pv_climatedata_processor.technologies.profile import DEFAULT_TECHNOLOGY_INPUTS
 
 ALPINE = technologies.TECHNOLOGIES["alpine"]
 

@@ -12,9 +12,9 @@ import pytest
 import xarray as xr
 from shapely.geometry import Point
 
-from src.plugins.pv_climatedata_processor import technologies
-from src.plugins.pv_climatedata_processor.technologies import voronoi_units
-from src.plugins.pv_climatedata_processor.technologies.profile import DEFAULT_TECHNOLOGY_INPUTS
+from plugins.pv_climatedata_processor import technologies
+from plugins.pv_climatedata_processor.technologies import voronoi_units
+from plugins.pv_climatedata_processor.technologies.profile import DEFAULT_TECHNOLOGY_INPUTS
 
 
 def units(*unit_ids: int) -> xr.Dataset:

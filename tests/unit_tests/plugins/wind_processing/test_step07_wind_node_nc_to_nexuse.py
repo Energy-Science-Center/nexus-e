@@ -5,10 +5,10 @@ import pandas as pd
 import pytest
 import xarray as xr
 
-from src.plugins.update_inv_costs.nexus_e_plugin import NexusePlugin as InvCostDataUpdater
-from src.plugins.wind_processing.nexus_input import step07_wind_node_nc_to_nexuse
-from src.plugins.wind_processing.common.wind_constants import HOURS_PER_YEAR
-from src.plugins.wind_processing.nexus_input.step07_wind_node_nc_to_nexuse import (
+from plugins.update_inv_costs.nexus_e_plugin import NexusePlugin as InvCostDataUpdater
+from plugins.wind_processing.nexus_input import step07_wind_node_nc_to_nexuse
+from plugins.wind_processing.common.wind_constants import HOURS_PER_YEAR
+from plugins.wind_processing.nexus_input.step07_wind_node_nc_to_nexuse import (
     COST_DATA_DIR,
     _build_year_config_from_cost_data,
     _build_year_pairs,

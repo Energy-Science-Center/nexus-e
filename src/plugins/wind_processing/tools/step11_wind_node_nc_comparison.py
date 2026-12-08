@@ -30,13 +30,13 @@ from pathlib import Path
 import pandas as pd
 import xarray as xr
 
-from src.plugins.wind_processing.common.wind_constants import (
+from plugins.wind_processing.common.wind_constants import (
     CF_BIN_DISPLAY_LABELS,
     NODE_NC_PREFIX,
     WIND_ATLAS_FOLDER_NAME,
 )
-from src.plugins.wind_processing.common.wind_step_logging import configure_step_logging
-from src.plugins.wind_processing.tools.step08_wind_node_nc_summary import (
+from plugins.wind_processing.common.wind_step_logging import configure_step_logging
+from plugins.wind_processing.tools.step08_wind_node_nc_summary import (
     get_node_nc_summary_rows,
     parse_node_nc_stem,
 )

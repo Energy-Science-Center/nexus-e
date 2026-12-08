@@ -5,12 +5,12 @@ import pandas as pd
 import pytest
 import xarray as xr
 
-from src.plugins.wind_processing.tools import step08_wind_node_nc_summary
-from src.plugins.wind_processing.common.wind_constants import (
+from plugins.wind_processing.tools import step08_wind_node_nc_summary
+from plugins.wind_processing.common.wind_constants import (
     CF_BIN_DISPLAY_LABELS,
     HOURS_PER_YEAR,
 )
-from src.plugins.wind_processing.tools.step08_wind_node_nc_summary import (
+from plugins.wind_processing.tools.step08_wind_node_nc_summary import (
     get_node_nc_summary_rows,
     parse_node_nc_stem,
     write_node_nc_summary,

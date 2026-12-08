@@ -13,16 +13,16 @@ Excel is written next to it.
 import logging
 from pathlib import Path
 
-from src.plugins.wind_processing.common.wind_constants import (
+from plugins.wind_processing.common.wind_constants import (
     MUNICIPALITY_NC_FILE_NAME,
     MUNICIPALITY_SUMMARY_FILE_NAME,
 )
-from src.plugins.wind_processing.preprocessing.step03_wind_municipality_csv_to_nc import (
+from plugins.wind_processing.preprocessing.step03_wind_municipality_csv_to_nc import (
     MunicipalityWindDataProcessor,
 )
-from src.plugins.wind_processing.common.wind_municipality_nc import write_municipality_nc
-from src.plugins.wind_processing.common.wind_municipality_summary import save_summary_excel
-from src.plugins.wind_processing.common.wind_step_logging import configure_step_logging
+from plugins.wind_processing.common.wind_municipality_nc import write_municipality_nc
+from plugins.wind_processing.common.wind_municipality_summary import save_summary_excel
+from plugins.wind_processing.common.wind_step_logging import configure_step_logging
 
 
 def cap_municipality_nc(

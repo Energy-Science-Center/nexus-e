@@ -12,7 +12,7 @@ from collections.abc import Sequence
 import numpy as np
 import pandas as pd
 
-from src.plugins.wind_processing.common.wind_constants import (
+from plugins.wind_processing.common.wind_constants import (
     CF_BIN_EDGES,
     CF_BIN_LABELS,
     CF_CAP_THRESHOLD,

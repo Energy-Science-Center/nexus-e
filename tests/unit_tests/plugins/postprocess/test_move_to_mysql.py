@@ -2,7 +2,7 @@ import os
 
 import pytest
 
-from src.plugins.postprocess.legacy.moveToMysql import filter_excluded
+from plugins.postprocess.legacy.moveToMysql import filter_excluded
 
 
 class TestFilterExcluded:

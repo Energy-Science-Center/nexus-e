@@ -25,13 +25,13 @@ import pandas as pd
 import pytest
 import xarray as xr
 
-from src.plugins.pv_climatedata_processor import (
+from plugins.pv_climatedata_processor import (
     climate_data_processor as processor,
 )
-from src.plugins.pv_climatedata_processor import definitions
-from src.plugins.pv_climatedata_processor import paths
-from src.plugins.pv_climatedata_processor import technologies
-from src.plugins.pv_climatedata_processor.technologies import profile, historic_reference_files
+from plugins.pv_climatedata_processor import definitions
+from plugins.pv_climatedata_processor import paths
+from plugins.pv_climatedata_processor import technologies
+from plugins.pv_climatedata_processor.technologies import profile, historic_reference_files
 from ..conftest import step_02_config, step_03_config, step_04_config
 
 KEY = "testpv"

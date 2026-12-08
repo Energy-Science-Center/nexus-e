@@ -6,7 +6,7 @@ import numpy as np
 import pandas as pd
 import xarray as xr
 
-from src.plugins.pv_climatedata_processor import netcdf_io
+from plugins.pv_climatedata_processor import netcdf_io
 
 
 class TestWriteNetcdf:

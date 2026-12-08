@@ -1,4 +1,4 @@
-from src.plugins.copy_database.database import DatabaseCopyNamer
+from plugins.copy_database.database import DatabaseCopyNamer
 
 
 class TestDatabase:

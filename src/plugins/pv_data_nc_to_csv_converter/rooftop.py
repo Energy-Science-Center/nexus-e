@@ -6,13 +6,13 @@ from dataclasses import dataclass
 import numpy as np
 import xarray as xr
 
-from src.plugins.pv_data_nc_to_csv_converter.constants import (
+from plugins.pv_data_nc_to_csv_converter.constants import (
     COMBINED_SIZE_CLASS,
     COMBINED_SIZE_CLASSES,
     ROOFTOP_NAME_PREFIX,
     ROOFTOP_SUB_TYPE,
 )
-from src.plugins.pv_data_nc_to_csv_converter.gens import PvGenerator
+from plugins.pv_data_nc_to_csv_converter.gens import PvGenerator
 
 ORIENTATION_DIMS = ('unit', 'azimuth', 'tilt', 'time')
 

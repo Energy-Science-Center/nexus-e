@@ -3,7 +3,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from src.plugins.wind_processing.preprocessing.step03_wind_municipality_csv_to_nc import (
+from plugins.wind_processing.preprocessing.step03_wind_municipality_csv_to_nc import (
     MunicipalityWindDataProcessor,
 )
 

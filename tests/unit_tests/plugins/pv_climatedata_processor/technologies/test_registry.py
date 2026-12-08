@@ -8,8 +8,8 @@ from pathlib import Path
 import pandas as pd
 import pytest
 
-from src.plugins.pv_climatedata_processor import climate_data_processor as processor
-from src.plugins.pv_climatedata_processor import technologies
+from plugins.pv_climatedata_processor import climate_data_processor as processor
+from plugins.pv_climatedata_processor import technologies
 
 from ..conftest import no_default
 

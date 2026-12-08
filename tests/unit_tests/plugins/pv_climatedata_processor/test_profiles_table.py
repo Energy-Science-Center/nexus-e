@@ -10,7 +10,7 @@ import pandas as pd
 import pytest
 import xarray as xr
 
-from src.plugins.pv_climatedata_processor import (
+from plugins.pv_climatedata_processor import (
     gens_aggregation,
     profiles_table,
 )

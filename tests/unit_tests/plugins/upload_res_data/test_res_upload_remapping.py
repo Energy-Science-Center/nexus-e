@@ -20,8 +20,8 @@ import pytest
 import sqlalchemy as sa
 from sqlalchemy.orm import Session as SASession, registry
 
-from src.plugins.upload_res_data import candidate_bus_remapping as mapping
-from tests.unit_tests.plugins.upload_res_data.test_candidate_bus_remapping import (
+from plugins.upload_res_data import candidate_bus_remapping as mapping
+from upload_res_data.test_candidate_bus_remapping import (
     buses,
     compile_mapping
 )

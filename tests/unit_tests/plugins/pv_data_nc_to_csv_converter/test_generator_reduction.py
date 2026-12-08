@@ -1,7 +1,7 @@
 import numpy as np
 import xarray as xr
 
-from src.plugins.pv_data_nc_to_csv_converter.generator_reduction import apply_generator_number_reduction
+from plugins.pv_data_nc_to_csv_converter.generator_reduction import apply_generator_number_reduction
 
 
 def rooftop_dataset(tilts: tuple[int, ...] = (0, 3, 8)) -> xr.Dataset:

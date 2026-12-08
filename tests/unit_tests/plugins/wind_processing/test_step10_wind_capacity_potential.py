@@ -5,8 +5,8 @@ import pandas as pd
 import pytest
 from shapely.geometry import Point, box
 
-from src.plugins.wind_processing.tools import step10_wind_capacity_potential
-from src.plugins.wind_processing.tools.step10_wind_capacity_potential import (
+from plugins.wind_processing.tools import step10_wind_capacity_potential
+from plugins.wind_processing.tools.step10_wind_capacity_potential import (
     write_capacity_potential,
 )
 

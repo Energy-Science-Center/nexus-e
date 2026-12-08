@@ -7,14 +7,14 @@ import re
 import pandas as pd
 import pytest
 
-from src.plugins.export_results.cross import GWH_PER_TWH
-from src.plugins.export_results.exporter import (
+from plugins.export_results.cross import GWH_PER_TWH
+from plugins.export_results.exporter import (
     Config,
     ConfigurationError,
     Run,
     SourceTableError,
 )
-from src.plugins.export_results.pathfinder_graphs import (
+from plugins.export_results.pathfinder_graphs import (
     HOURS_PER_YEAR,
     PathfinderGraphs,
     RunSources,

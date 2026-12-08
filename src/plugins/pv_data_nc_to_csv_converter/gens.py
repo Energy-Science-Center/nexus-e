@@ -10,7 +10,7 @@ import numpy as np
 import pandas as pd
 import xarray as xr
 
-from src.plugins.pv_data_nc_to_csv_converter.constants import (
+from plugins.pv_data_nc_to_csv_converter.constants import (
     AGRIPV_NAME_PREFIX,
     AGRIPV_SUB_TYPE_PREFIX,
     AGRIPV_TECH_MAP,
@@ -25,7 +25,7 @@ from src.plugins.pv_data_nc_to_csv_converter.constants import (
     W_PER_MW,
     OutputFiles,
 )
-from src.plugins.pv_data_nc_to_csv_converter.input_data import Bus, GeneratorParameters
+from plugins.pv_data_nc_to_csv_converter.input_data import Bus, GeneratorParameters
 
 
 @dataclass(frozen=True)

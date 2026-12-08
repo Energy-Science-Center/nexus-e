@@ -2,7 +2,7 @@ from pathlib import Path
 
 import pytest
 
-from src.plugins.upload_res_data.rename_all_csv_files import (
+from plugins.upload_res_data.rename_all_csv_files import (
     RenameConfig,
     _discover_folders,
     _select_folders,

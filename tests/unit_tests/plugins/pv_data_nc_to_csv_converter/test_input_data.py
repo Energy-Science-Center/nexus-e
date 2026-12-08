@@ -6,8 +6,8 @@ import pandas as pd
 import pytest
 import xarray as xr
 
-from src.plugins.pv_data_nc_to_csv_converter.config import MODULE_DIR
-from src.plugins.pv_data_nc_to_csv_converter.input_data import (
+from plugins.pv_data_nc_to_csv_converter.config import MODULE_DIR
+from plugins.pv_data_nc_to_csv_converter.input_data import (
     Bus,
     find_input_file,
     read_bus_table,

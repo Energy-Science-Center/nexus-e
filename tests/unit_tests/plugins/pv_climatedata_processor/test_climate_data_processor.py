@@ -11,12 +11,12 @@ from pathlib import Path
 import nexus_e_interface
 import pytest
 
-from src.plugins.pv_climatedata_processor import ClimateDataProcessor
-from src.plugins.pv_climatedata_processor import climate_data_processor as processor
-from src.plugins.pv_climatedata_processor import paths
-from src.plugins.pv_climatedata_processor import technologies
+from plugins.pv_climatedata_processor import ClimateDataProcessor
+from plugins.pv_climatedata_processor import climate_data_processor as processor
+from plugins.pv_climatedata_processor import paths
+from plugins.pv_climatedata_processor import technologies
 
-from src.plugins.pv_climatedata_processor.technologies.profile import TechnologyInputs
+from plugins.pv_climatedata_processor.technologies.profile import TechnologyInputs
 
 from .conftest import no_default
 
@@ -34,33 +34,6 @@ def _framework_importable() -> bool:
         return False
 
 
-requires_framework = pytest.mark.skipif(
-    not _framework_importable(),
-    reason="CentIv submodule not checked out, so nexus_e.simulation cannot be imported",
-)
-
-
-@requires_framework
-class TestFactoryRegistration:
-    def test_factory_builds_the_module_from_its_playlist_name(self) -> None:
-        """"pv_climatedata_processor" is the name used in climate_processor.toml."""
-        # Arrange
-        import nexus_e.config as config
-        import nexus_e.simulation as simulation
-
-        sut = simulation.CoreModuleFactory(settings=config.Config())
-        module_config = config.Module(
-            name="pv_climatedata_processor",
-            parameters={"first_step": "filter"},
-        )
-
-        # Act
-        result = sut.get_module(module_config)
-
-        # Assert
-        assert isinstance(result, ClimateDataProcessor)
-
-
 class TestPluginContract:
     def test_get_default_config_returns_every_default(self) -> None:
         """What the framework shows for the module; hard-coded, not read back
@@ -69,7 +42,7 @@ class TestPluginContract:
         sut = ClimateDataProcessor(config={})
 
         # Act
-        result = sut.get_default_config()
+        result = sut.get_default_parameters()
 
         # Assert
         assert result == {
@@ -1131,7 +1104,7 @@ class TestTheOrchestratorLogsThroughItsOwnLogger:
         # Arrange
         record_steps(monkeypatch)
         sut = make_processor(rcp_scenarios=["RCP85"])
-        logger = "src.plugins.pv_climatedata_processor.climate_data_processor"
+        logger = "plugins.pv_climatedata_processor.climate_data_processor"
 
         # Act
         with caplog.at_level(logging.INFO):

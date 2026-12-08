@@ -6,7 +6,7 @@ import pandas as pd
 import pytest
 import xarray as xr
 
-from src.plugins.pv_data_nc_to_csv_converter.aggregate_generators import (
+from plugins.pv_data_nc_to_csv_converter.aggregate_generators import (
     TILT_EXPAND,
     AggregationGroup,
     get_aggregated_generators,

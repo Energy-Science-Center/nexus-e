@@ -15,11 +15,11 @@ from typing import TYPE_CHECKING
 import numpy as np
 import pandas as pd
 
-from src.plugins.wind_processing.common.wind_constants import CUMULATIVE_BIN_LABELS
-from src.plugins.wind_processing.common.wind_cf import get_cf_category
+from plugins.wind_processing.common.wind_constants import CUMULATIVE_BIN_LABELS
+from plugins.wind_processing.common.wind_cf import get_cf_category
 
 if TYPE_CHECKING:
-    from src.plugins.wind_processing.preprocessing.step03_wind_municipality_csv_to_nc import (
+    from plugins.wind_processing.preprocessing.step03_wind_municipality_csv_to_nc import (
         MunicipalityWindDataProcessor,
     )
 

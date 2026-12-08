@@ -2,7 +2,7 @@ import numpy as np
 import pytest
 import xarray as xr
 
-from src.plugins.pv_data_nc_to_csv_converter.rooftop import (
+from plugins.pv_data_nc_to_csv_converter.rooftop import (
     RooftopGeneratorName,
     fill_missing_orientations,
     get_rooftop_generators,

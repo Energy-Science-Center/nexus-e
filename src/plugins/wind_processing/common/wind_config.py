@@ -4,7 +4,7 @@ Author: Jara Späte
 
 Description:
 Settings of the wind processing pipeline: the Config dataclass of the wind_data_processor
-module parameters (modules_playlists/wind_data_processor.toml, on top of the Config field
+module parameters (modules_playlists/wind_processing.toml, on top of the Config field
 defaults below) and their loader.
 """
 
@@ -48,7 +48,7 @@ class Turbine:
 class Config:
     """All parameters for the wind processing pipeline.
 
-    Every field without a default must have a value in modules_playlists/wind_data_processor.toml
+    Every field without a default must have a value in modules_playlists/wind_processing.toml
     (the settings of one run); every other field defaults to the value below it, which the
     playlist may override per key. Relative paths are resolved against path_to_data.
     """
@@ -294,7 +294,7 @@ def config_from_parameters(parameters: dict) -> Config:
     if missing:
         raise ValueError(
             f"Missing settings for wind_data_processor: {', '.join(missing)}. Set them in "
-            f"modules_playlists/wind_data_processor.toml."
+            f"modules_playlists/wind_processing.toml."
         )
     known = {f.name for f in config_fields}
     values = {key: value for key, value in parameters.items() if key in known}

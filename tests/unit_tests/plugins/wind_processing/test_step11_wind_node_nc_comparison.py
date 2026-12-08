@@ -1,6 +1,6 @@
 from pathlib import Path
 
-from src.plugins.wind_processing.tools import step11_wind_node_nc_comparison
+from plugins.wind_processing.tools import step11_wind_node_nc_comparison
 
 
 class TestMain:

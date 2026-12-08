@@ -1,8 +1,8 @@
-from src.plugins.wind_processing.common.wind_constants import CUMULATIVE_BIN_LABELS
-from src.plugins.wind_processing.preprocessing.step03_wind_municipality_csv_to_nc import (
+from plugins.wind_processing.common.wind_constants import CUMULATIVE_BIN_LABELS
+from plugins.wind_processing.preprocessing.step03_wind_municipality_csv_to_nc import (
     MunicipalityWindDataProcessor,
 )
-from src.plugins.wind_processing.common.wind_municipality_summary import (
+from plugins.wind_processing.common.wind_municipality_summary import (
     build_summary_tables,
 )
 

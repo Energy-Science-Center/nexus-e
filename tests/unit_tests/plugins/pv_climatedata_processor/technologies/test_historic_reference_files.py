@@ -9,8 +9,8 @@ import pandas as pd
 import pytest
 import xarray as xr
 
-from src.plugins.pv_climatedata_processor import technologies
-from src.plugins.pv_climatedata_processor.technologies import historic_reference_files, rooftop
+from plugins.pv_climatedata_processor import technologies
+from plugins.pv_climatedata_processor.technologies import historic_reference_files, rooftop
 
 from ..conftest import no_default
 

@@ -314,17 +314,15 @@ class EuPostprocess:
 
     def write_cross_country_flow(self) -> None:
         """Writes eu_cross_country_flows_monthly.csv and eu_cross_country_flows_annual.csv."""
-        current_directory = os.getcwd()
-        simulation = os.path.basename(self.simulation_results_path)
         credentials = LoginCredentials(host=self.host, user=self.user, password=self.password)
 
         monthly_frames = []
 
         for year in self.centiv_years:
+            # BorderFlows reads CentIv_<year> from the current directory, which
+            # CentivPostprocess.run() sets to the simulation results folder.
             border_flows = BorderFlows(
                 database=self.database,
-                simulation=simulation,
-                parent_directory=current_directory,
                 database_credentials=credentials,
             )
             try:

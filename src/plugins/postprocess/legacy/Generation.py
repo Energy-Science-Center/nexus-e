@@ -3,6 +3,7 @@ from pathlib import Path
 import pandas as pd
 import numpy as np
 import h5py
+import pymysql
 import re
 
 from ..results_context import get_years_simulated_by_centiv

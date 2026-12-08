@@ -302,3 +302,23 @@ class TestSimulationResults():
         finally:
             os.remove(plot_config_test_file)
             shutil.rmtree(TMP_FOLDER)
+
+    def test_find_simulated_years_after_entering_the_results_folder(
+        self,
+        tmp_path,
+        monkeypatch: pytest.MonkeyPatch,
+    ):
+        """A relative results path, as euler_run.sbatch passes, must survive the
+        os.chdir into the results folder that CentivPostprocess.run() does."""
+        # Arrange
+        monkeypatch.chdir(tmp_path)
+        relative_results_path = "any_simulation"
+        os.makedirs(os.path.join(relative_results_path, "CentIv_2040"))
+        sut = postprocess.SimulationResults(results_path=relative_results_path)
+        monkeypatch.chdir(relative_results_path)
+
+        # Act
+        result = sut.get_simulated_years()
+
+        # Assert
+        assert result == [2040]

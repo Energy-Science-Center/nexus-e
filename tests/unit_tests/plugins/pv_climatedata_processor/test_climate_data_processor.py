@@ -69,7 +69,7 @@ class TestPluginContract:
         sut = ClimateDataProcessor(config={})
 
         # Act
-        result = sut.get_default_config()
+        result = sut.get_default_parameters()
 
         # Assert
         assert result == {

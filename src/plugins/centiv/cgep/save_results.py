@@ -304,6 +304,7 @@ def saveVarParDuals(model: pyo.ConcreteModel, results_folder: str, export_duals_
         "EqualWinterExportImportCon",  # cross-border lines *
         "CO2Limit",  # CO2 emissions *
         "RESCon",  # Swiss RES target (CHF/MWh premium) *
+        "HydroReserveCon",  # Swiss hydro reserve floor, see hydro_reserve.py
 
         # "storage_soc_limit",
         # "lineATClimit",

@@ -117,6 +117,7 @@ nav:
     - Plugins:
       - upload_scenario: reference/plugins/upload_scenario.md
       - copy_database: reference/plugins/copy_database.md
+      - add_unit: reference/plugins/add_unit.md
       - upload_res_data: reference/plugins/upload_res_data.md
       - update_inv_costs: reference/plugins/update_inv_costs.md
       - update_ntc: reference/plugins/update_ntc.md

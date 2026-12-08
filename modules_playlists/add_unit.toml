@@ -1,0 +1,35 @@
+# Copy the scenario database, add new existing units to the copy, each copied
+# from a template unit of a source database on the same server, then run
+# CentIv for 2040.
+[[modules]]
+name = "copy_database"
+[modules.parameters]
+user_initials = "XX"
+
+
+[[modules]]
+name = "add_unit"
+[modules.parameters]
+# Required: a CSV in the format of the example. The example values are
+# illustrative only, so the line stays commented until you point it at your own.
+# units_file = "src/plugins/add_unit/example_units.csv"
+dry_run = false
+
+
+# Run CentIv for year 2040
+[[modules]]
+name = "centiv"
+[modules.parameters]
+idScenario = 4
+
+
+[[modules]]
+name = "postprocess"
+[modules.parameters]
+centiv = true
+move_to_mysql = true
+
+
+[[modules]]
+name = "delete_database_copies"
+[modules.parameters]

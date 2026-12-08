@@ -322,3 +322,52 @@ class TestSimulationResults():
 
         # Assert
         assert result == [2040]
+
+
+    def test_write_a_file_in_a_subfolder_of_the_postprocess_folder(self, tmp_path):
+        # Arrange
+        sut = postprocess.SimulationResults(results_path=str(tmp_path))
+        any_results = pd.DataFrame({"any_column": ["any_value"]})
+
+        # Act
+        sut.write_csv_in_postprocess(
+            data_to_write=any_results,
+            file_name="any_results.csv",
+            subfolder="any_subfolder",
+        )
+
+        # Assert
+        assert os.path.isfile(
+            os.path.join(sut.postprocess_path, "any_subfolder", "any_results.csv")
+        )
+
+
+    @pytest.mark.parametrize(("index", "expected_columns"),
+        [
+            (True, ["Unnamed: 0", "any_column"]),
+            (False, ["any_column"]),
+        ]
+    )
+    def test_write_the_dataframe_index_only_when_asked(
+        self,
+        tmp_path,
+        index: bool,
+        expected_columns: list[str],
+    ):
+        """pandas reads an index written without a name back as the column "Unnamed: 0"."""
+        # Arrange
+        sut = postprocess.SimulationResults(results_path=str(tmp_path))
+        any_results = pd.DataFrame({"any_column": ["any_value"]})
+
+        # Act
+        sut.write_csv_in_postprocess(
+            data_to_write=any_results,
+            file_name="any_results.csv",
+            index=index,
+        )
+
+        # Assert
+        written_results = pd.read_csv(
+            os.path.join(sut.postprocess_path, "any_results.csv")
+        )
+        assert written_results.columns.tolist() == expected_columns

@@ -46,12 +46,12 @@ class FakeResChange:
 
 
 class FakeConfig:
-    """The five min_local_gen settings plus the two the gate reads."""
+    """The five min_local_gen settings plus the two the gate reads, named as in Config."""
 
     def __init__(self, **overrides):
         self.force_min_local_gen = True
         self.timeperiods = 8760
-        self.tpResolution = 1
+        self.resolution_in_days = 1
         self.min_local_gen_country = "CH"
         self.min_local_gen_months = [OCT, NOV, DEC, JAN, FEB, 3]
         self.min_local_gen_technologies = "all"
@@ -576,3 +576,12 @@ class TestCollectDuals:
         # Assert
         assert outcome.potential_by_source[CANDIDATE_BATTERY] == pytest.approx(5_000.0)
         assert outcome.achieved_MWh == pytest.approx(30_000.0)
+
+
+def test_fake_config_sets_only_fields_of_the_real_config():
+    """A setting the real Config lacks would pass here and crash a run (tpResolution did)."""
+    from dataclasses import fields
+
+    from src.plugins.centiv.cgep.create_scenario_fast import Config
+
+    assert set(vars(FakeConfig())) <= {field.name for field in fields(Config)}

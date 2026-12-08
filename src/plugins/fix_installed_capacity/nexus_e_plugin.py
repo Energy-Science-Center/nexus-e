@@ -113,7 +113,7 @@ class NexusePlugin(Plugin):
         self.__requests = read_capacity_requests(Path(self.__parameters.capacities_file))
         self.__data_context = scenario.get_data_context()
         self.__check_database_is_copy()
-        self.__engine = self.__create_engine(self.__data_context)
+        self.__engine = create_database_engine(self.__data_context)
 
     def run(self) -> dict[str, Any]:
         """Apply every request in one transaction and write the change report."""
@@ -150,16 +150,6 @@ class NexusePlugin(Plugin):
                 f"Database '{self.__data_context.name}' is not a copy made by "
                 f"copy_database (copies: {copy_names}); run copy_database first."
             )
-
-    @staticmethod
-    def __create_engine(data_context: DataContext) -> Engine:
-        if data_context.type == "sqlite":
-            return create_engine(f"sqlite:///{data_context.name}")
-        return create_engine(
-            "mysql+pymysql://"
-            f"{data_context.user}:{data_context.password}"
-            f"@{data_context.host}:{data_context.port}/{data_context.name}"
-        )
 
     def __compute_all_changes(self, session: Session) -> list[UnitChange]:
         """Select every request's units and compute their changes."""
@@ -348,6 +338,17 @@ def build_change_report(
             citation=request.citation,
         ))
     return report_rows
+
+
+def create_database_engine(data_context: DataContext) -> Engine:
+    """Return an engine for the database that `data_context` names (MySQL or SQLite)."""
+    if data_context.type == "sqlite":
+        return create_engine(f"sqlite:///{data_context.name}")
+    return create_engine(
+        "mysql+pymysql://"
+        f"{data_context.user}:{data_context.password}"
+        f"@{data_context.host}:{data_context.port}/{data_context.name}"
+    )
 
 
 def _log_request(request: CapacityRequest, unit_changes: list[UnitChange]) -> None:

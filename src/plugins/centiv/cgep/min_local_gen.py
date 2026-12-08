@@ -368,8 +368,8 @@ def resolve(config: SeasonSettings, generators: dict[int, dict],
     if not time_periods:
         logging.warning(
             "min_local_gen: months %s resolve to no model time periods at "
-            "tpResolution %s; MinLocalGenerationPotentialCon skipped.",
-            list(target.months), config.tpResolution)
+            "resolution_in_days %s; MinLocalGenerationPotentialCon skipped.",
+            list(target.months), config.resolution_in_days)
         return None
 
     floor = MinGenerationFloor(
@@ -379,7 +379,7 @@ def resolve(config: SeasonSettings, generators: dict[int, dict],
             wind_units, ror_units, hydro_dam, hydro_pumped_notdaily,
             hydro_pumped_daily, existing_batteries, candidates_batteries)),
         time_periods=time_periods,
-        tpResolution=config.tpResolution,
+        tpResolution=config.resolution_in_days,
         baseMVA=baseMVA)
     _log_scope(floor)
     return floor

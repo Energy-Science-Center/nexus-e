@@ -4956,7 +4956,7 @@ class DataImport(object):
             },
         )
 
-class CentIvModule:
+class CentIvModule(Plugin):
     """Run CentIv simulations"""
     
     @classmethod

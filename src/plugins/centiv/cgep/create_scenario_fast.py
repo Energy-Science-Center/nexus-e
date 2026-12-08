@@ -40,6 +40,7 @@ from .gen_NET_invest import NETInvest
 from .gen_NET_invest_empty import NETInvest_Empty
 from .ext2int import ext2int
 from .change_timeperiod_resolution import ChangeResolution
+from .hydro_october_level import FIRST_HOUR_OF_OCTOBER, check_october_level_fraction, find_first_october_period
 from .save_results import SaveResults
 from .save_results import saveVarParDuals, saveSelectedStats, saveMappingFiles, saveFleetCapacityDuals, saveMinLocalGenDuals
 
@@ -220,6 +221,13 @@ class Config():
     
     resolution_in_days: int = 1
     """Resolution of simulated timeperiods"""
+
+    force_hydro_october_level: bool = False
+    """Fix the level of dams and non-daily pumps entering 1 October and run their storage year as a cycle
+    (see hydro_october_level.py). When False, hydro_october_level_fraction is not read."""
+
+    hydro_october_level_fraction: float = 0.95
+    """Storage level entering 1 October as a share of each unit's Emax, in (0, 1]; read when force_hydro_october_level is True."""
     
     disableREStarget: bool = False
     """Disable RES target for the simulation"""
@@ -2362,8 +2370,21 @@ class DataImport(object):
             {k:self.generators[k]['Pmax']/baseMVA for k in hydro_RoR})
 
         #12.3...Set up dispatchable hydro (dams and pumps) constraints
+        seasonal_hydro = hydro_Dam + hydro_Pumped_notdaily
+        if config.force_hydro_october_level:
+            check_october_level_fraction(config.hydro_october_level_fraction)
+            first_october_period = find_first_october_period(res_change.mappingdict)
+            seasonal_start_share = dict.fromkeys(seasonal_hydro, config.hydro_october_level_fraction)
+            logging.info(
+                "hydro October level on: period %d (hour %d of the year), fraction %.3f, %d units, %.1f MWh in total",
+                first_october_period, FIRST_HOUR_OF_OCTOBER, config.hydro_october_level_fraction, len(seasonal_hydro),
+                config.hydro_october_level_fraction * sum(self.generators[k]['Emax'] for k in seasonal_hydro))
+        else:
+            first_october_period = None
+            seasonal_start_share = {k: self.generators[k]['E_ini'] for k in seasonal_hydro}
+            logging.info("hydro October level off")
         all_hydro_list = sorted(hydro_Dam + hydro_Pumped)
-        hydro = HydroGenerators(opt, all_hydro_list)
+        hydro = HydroGenerators(opt, all_hydro_list, first_october_period)
         
         #12.3.1...Set up hydro dam constraints
         hydro.set_hydro_power_dam(hydro_Dam,
@@ -2371,7 +2392,7 @@ class DataImport(object):
             {k:self.generators[k]['Emax']/baseMVA for k in hydro_Dam},
             {k:self.generators[k]['Pmax']/baseMVA for k in hydro_Dam},
             {k:self.generators[k]['Pmin']/baseMVA for k in hydro_Dam},
-            {k:self.generators[k]['E_ini'] for k in hydro_Dam},
+            {k:seasonal_start_share[k] for k in hydro_Dam},
             {k:renewables_timeseries[k] for k in hydro_Dam},
             {k:self.generators[k]['eta_dis'] for k in hydro_Dam},
             config.resolution_in_days)
@@ -2382,7 +2403,7 @@ class DataImport(object):
             {k:self.generators[k]['Emax']/baseMVA for k in hydro_Pumped_notdaily},
             {k:self.generators[k]['Pmax']/baseMVA for k in hydro_Pumped_notdaily},
             {k:-self.generators[k]['Pmin']/baseMVA for k in hydro_Pumped_notdaily},#we need the (-) because in the database Pmin is negative and the notation for maximum pump power HERE is positive
-            {k:self.generators[k]['E_ini'] for k in hydro_Pumped_notdaily}, # E_ini [-] so no need to divide by baseMVA
+            {k:seasonal_start_share[k] for k in hydro_Pumped_notdaily}, # share of Emax [-] so no need to divide by baseMVA
             {k:renewables_timeseries[k] for k in hydro_Pumped_notdaily},
             {k:self.generators[k]['eta_ch'] for k in hydro_Pumped_notdaily},
             {k:self.generators[k]['eta_dis'] for k in hydro_Pumped_notdaily},

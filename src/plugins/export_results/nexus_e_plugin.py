@@ -36,9 +36,9 @@ class NexusePlugin(Plugin):
     configuration, not the pipeline's scenario database.
     """
 
-    def __init__(self, config: dict, scenario: Scenario = None):
+    def __init__(self, parameters: dict, scenario: Scenario = None):
         """Validate the playlist parameters and prepare both engine URLs."""
-        self.settings = Config(**config)
+        self.settings = Config(**parameters)
         self.scenario = scenario
         if not self.settings.scenario_group:
             raise ConfigurationError("export_results: scenario_group is required.")
@@ -72,7 +72,8 @@ class NexusePlugin(Plugin):
             f"{self.settings.input_port}/"
         )
 
-    def get_default_parameters(self) -> dict:
+    @classmethod
+    def get_default_parameters(cls) -> dict:
         """Expose the Config defaults, as the Plugin interface requires."""
         return Config().__dict__
 

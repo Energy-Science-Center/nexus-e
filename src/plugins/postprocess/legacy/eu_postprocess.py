@@ -47,10 +47,8 @@ class EuPostprocess:
         self.user = user
         self.password = password
 
-        self.simulation_results_path = simulation_results.get_simulation_results_path()
-        self.output_dir = simulation_results.get_postprocess_output_folder(
-            subfolder=self._OUTPUT_SUBFOLDER
-        )
+        self.simulation_results_path = simulation_results.path
+        self.output_dir = os.path.join(simulation_results.postprocess_path, self._OUTPUT_SUBFOLDER)
         self.centiv_years = simulation_results.get_simulated_years()
         self.all_countries = self._get_all_countries()
         self.year_dic = get_year_dic(host, database, user, password)

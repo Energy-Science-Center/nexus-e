@@ -1,12 +1,14 @@
 # add_unit
 
-Adds new existing units (`CandidateUnit = 0`) to a database copy before CentIv
+Adds new existing units (`CandidateUnit = 0`) to a database before CentIv
 runs. Each new unit is copied from a template unit that lives in a source
 database on the same server, for example a candidate geothermal unit of
 another scenario database.
 
 Run it after `copy_database`; it refuses any database that `copy_database` did
-not make. `modules_playlists/add_unit.toml` shows the order.
+not make. `modules_playlists/add_unit.toml` shows the order. To change a
+database built earlier in place, name it in the plugin's parameters as
+`write_to_database = "<name>"`; it must be the database the run uses.
 
 ## Units file
 
@@ -61,7 +63,9 @@ new row.
 
 The plugin raises, and writes nothing, when:
 
-- the database is not a copy, or `units_file` or `results_path` is not set;
+- the database is neither a copy nor named in `write_to_database`,
+  `write_to_database` names another database, or `units_file` or
+  `results_path` is not set;
 - the units file, a column or a cell is missing or malformed, `capacity_MW`
   is not above 0, or two rows add the same `new_GenName`;
 - the source database does not exist, or its `gendata` or `genconfiguration`

@@ -18,6 +18,7 @@
 !scen_up_EU_noEVFlex.toml
 !scen_up_EU_EVFlex.toml
 !update_inv_costs.toml
+!update_ntc.toml
 !upload_hydro_cascade.toml
 !upload_res_data_example.toml
 !upload_scenario.toml

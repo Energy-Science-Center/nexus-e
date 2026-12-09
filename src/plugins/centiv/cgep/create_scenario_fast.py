@@ -46,6 +46,7 @@ from .save_results import saveVarParDuals, saveSelectedStats, saveMappingFiles, 
 from . import fleet_capacity
 from . import min_local_gen
 from . import fuel_price_override
+from .hydro_reserve import add_reserve_constraint, write_reserve_outputs
 
 
 @dataclass
@@ -268,6 +269,15 @@ class Config():
     min_local_gen_target_MWh: float = 10_000_000.0
     """Minimum potential generation/storage target in MWh for MinLocalGenerationPotentialCon.
     Default is 10 TWh."""
+    force_hydro_reserve: bool = False
+    """Keep hydro_reserve_MWh in Swiss seasonal storage in every period (Wasserkraftreserve, see hydro_reserve.py).
+    Stays active in the market re-solve. When False, the two hydro_reserve_* settings are not read."""
+
+    hydro_reserve_MWh: float | None = None
+    """Energy held back in MWh; required and > 0 when force_hydro_reserve is True."""
+
+    hydro_reserve_min_unit_GWh: float | None = None
+    """Only Swiss dam and non-daily pumped units with Emax >= this take part; required when force_hydro_reserve is True."""
 
 
 class DataImport(object):
@@ -2382,6 +2392,7 @@ class DataImport(object):
             {k:self.generators[k]['eta_dis'] for k in hydro_Pumped_CH_daily},
             config.resolution_in_days)
         #hydro.set_min_pumping(hydro_Pumped_CH, config.tpResolution)
+        reserve_floor = add_reserve_constraint(opt.model, config, hydro_Dam_CH + hydro_Pumped_CH, baseMVA)
 
         #12.3.4...Set up battery constraints
         existing_batteries = [item for item in batt if item not in candidates_batteries]
@@ -3065,6 +3076,8 @@ class DataImport(object):
             min_local_gen.collect_duals(opt.model, mlg, baseMVA),
             results_folder.replace("CentIv", "InvestmentRun"),
             export_parquet=config.export_parquet)
+        if reserve_floor is not None:
+            write_reserve_outputs(opt.model, reserve_floor, baseMVA, res_change.revmapping, results_folder.replace("CentIv", "InvestmentRun"))
 
         #16.Post Processing
         #16.0 Initiating and basic info extraction
@@ -3816,6 +3829,8 @@ class DataImport(object):
             logging.debug("Saving all variables and parameters to CSV files...")
             if config.export_raw_model_details:
                 saveVarParDuals(opt.model, results_folder, export_duals_all=config.export_duals_all)
+            if reserve_floor is not None:
+                write_reserve_outputs(opt.model, reserve_floor, baseMVA, res_change.revmapping, results_folder)
             duration_log_dict['17-3Ali'] = (time.time() - time_restarted)/60 #time in minutes
             logging.debug("Within GetOptimization, 17.3 Saving all variables and parameters to CSV files took %.2f minutes" % duration_log_dict['17-3Ali'])
             time_restarted = time.time()

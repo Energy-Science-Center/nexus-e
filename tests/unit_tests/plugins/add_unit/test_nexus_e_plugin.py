@@ -486,7 +486,47 @@ class TestNexusePlugin:
         }
         expected_message = (
             f"Database '{target_path}' is not a copy made by copy_database "
-            f"(copies: ['any_other_copy']); run copy_database first."
+            f"(copies: ['any_other_copy']); run copy_database first, or set "
+            f"write_to_database = '{target_path}' to change it in place."
+        )
+
+        # Act & Assert
+        with pytest.raises(AddUnitConfigurationError, match=re.escape(expected_message)):
+            NexusePlugin(
+                parameters=parameters,
+                scenario=Scenario(DataContext(type="sqlite", name=str(target_path))),
+            )
+
+    def test_changes_named_database_in_place(self, source_path, target_path, results_path):
+        """No copy_database ran; write_to_database names the run's database instead."""
+        # Arrange
+        units_path = write_units_file(target_path.parent, [unit_row(source_path)])
+        parameters = {
+            **copy_parameters(target_path, units_path, results_path),
+            "database_copies": [],
+            "write_to_database": str(target_path),
+        }
+        plugin = NexusePlugin(
+            parameters=parameters,
+            scenario=Scenario(DataContext(type="sqlite", name=str(target_path))),
+        )
+
+        # Act
+        plugin.run()
+
+        # Assert
+        assert len(read_rows(target_path, "genconfiguration", "any_new_unit")) == 1
+
+    def test_raises_when_write_to_database_names_another_database(self, target_path, tmp_path):
+        # Arrange: the run's database is a copy, but the playlist names a different one.
+        units_path = write_units_file(tmp_path, ["2040,src,tmpl,new,bus,tech,1,cite\n"])
+        parameters = {
+            **copy_parameters(target_path, units_path, tmp_path),
+            "write_to_database": "any_other_database",
+        }
+        expected_message = (
+            f"write_to_database is 'any_other_database', but this run uses database "
+            f"'{target_path}'; they must be the same."
         )
 
         # Act & Assert

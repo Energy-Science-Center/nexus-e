@@ -116,6 +116,11 @@ class RESDataUploader(nexus_e_interface.Plugin):
     """
     def __init__(self, parameters: dict[str, Any], scenario: Optional[nexus_e_interface.Scenario] = None) -> None:
         self.__settings = Config(**parameters)
+        data_context = scenario.get_data_context()
+        self.__settings.host = data_context.host
+        self.__settings.user = data_context.user
+        self.__settings.password = data_context.password
+        self.__settings.dbName = data_context.name
         self.__renewable_plans = {}
         self.__hydro_plans = {}
         self.__collecting_renewable_plans = False

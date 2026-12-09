@@ -57,7 +57,7 @@ class NexusePlugin(Plugin):
       
 
     def run(self) -> None:
-        logging.info(f"Updating investment costs on database: {self.__settings.dbName} on host: {self.__settings.host}")
+        logging.info(f"Updating investment costs on database: {self.__data_context.name} on host: {self.__data_context.host}")
         logging.debug("Starting Investment cost data update process...")
         
         # Test database connection first

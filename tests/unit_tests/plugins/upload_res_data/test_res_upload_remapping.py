@@ -20,6 +20,8 @@ import pytest
 import sqlalchemy as sa
 from sqlalchemy.orm import Session as SASession, registry
 
+from nexus_e_interface import Scenario, DataContext
+
 from plugins.upload_res_data import candidate_bus_remapping as mapping
 from upload_res_data.test_candidate_bus_remapping import (
     buses,
@@ -223,7 +225,10 @@ class TestUploadIntegration:
              patch.object(OPS, "reorder_generators"), patch.object(OPS, "reorder_profiles"), \
              patch.object(OPS, "hydro_cascade_cols_have_data", return_value=True), \
              patch.object(OPS, "table_has_data", return_value=True):
-            uploader = UPLOADER.RESDataUploader(config)
+            uploader = UPLOADER.RESDataUploader(
+                config,
+                scenario=Scenario(data_context=DataContext())
+            )
             uploader.run()
             return uploader
 
@@ -306,9 +311,15 @@ class TestUploadIntegration:
 
     def test_pathway_and_dry_run_settings_are_checked_before_connection(self):
         with pytest.raises(ValueError, match="snapshot"):
-            UPLOADER.RESDataUploader(self.config(enable_pathway_runs=True))
+            UPLOADER.RESDataUploader(
+                self.config(enable_pathway_runs=True),
+                scenario=Scenario(data_context=DataContext())
+            )
         with pytest.raises(ValueError, match="requires"):
-            UPLOADER.RESDataUploader(dict(candidate_remapping_dry_run=True))
+            UPLOADER.RESDataUploader(
+                dict(candidate_remapping_dry_run=True),
+                scenario=Scenario(data_context=DataContext())
+            )
 
     def test_actual_configuration_insert_uses_active_bus_and_actual_configuration_id(self):
         self.seed_generator_for_insert()

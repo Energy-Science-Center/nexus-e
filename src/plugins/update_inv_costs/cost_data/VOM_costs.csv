@@ -1,0 +1,8 @@
+Technology,Region,VOM_Cost
+WindOn,CH,0
+PV-alpine,CH,0
+PV-roof,CH,0
+GasCC-Syn,CH,2
+GasCC-Syn,nonCH,5
+GasCC-CCS,CH,26.4
+GasCC-CCS,nonCH,16.5

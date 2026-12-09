@@ -192,7 +192,11 @@ class SaveResults:
             those same objects here.
         write_columns_without_data: False drops the labelled columns with no series;
             True keeps them as NaN, matching the xlsx of the same data.
+        No series (e.g. no candidate battery once all are closed) writes no file.
         """
+        if not series_by_column:
+            logging.info("%s: no series to write, so no labelled parquet.", filename)
+            return
         hours = len(next(iter(series_by_column.values())))
         # Unwrap: every label set becomes a plain {column id: value} dict.
         label_map_by_name = {name: wrapped[0] for name, wrapped in labels_by_name.items()}

@@ -56,6 +56,19 @@ class TestLabelledParquet:
         with pytest.raises(ValueError, match="no label"):
             sut.saveLabelledTable(ts, "Example.xlsx", "MWh", labels)
 
+    def test_no_series_writes_no_file(self, tmp_path):
+        """A run with every candidate battery closed has no candidate SoC series;
+        it crashed here after a 10 h solve, before writing the rest of its results."""
+        # Arrange
+        labels = {"country": [{0: "CH", 1: "DE"}]}
+        sut = SaveResults(str(tmp_path))
+
+        # Act
+        sut.saveLabelledTable({}, "Example.xlsx", "MWh", labels, write_columns_without_data=False)
+
+        # Assert
+        assert not (tmp_path / "Example_labelled.parquet").exists()
+
     def test_no_empty_columns_when_not_requested(self, tmp_path):
         """BattSoC is 34 batteries labelled from a 1531-generator table: writing the
         empty columns there would add ~1497 all-NaN columns."""

@@ -11,6 +11,7 @@
 !climate_processor.toml
 !end_to_end_test.toml
 !export_results.example.toml
+!fix_installed_capacity.toml
 !nothing.toml
 !postprocess_only.toml
 !pv_data_nc_to_csv_converter.toml

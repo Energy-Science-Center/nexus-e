@@ -7,6 +7,7 @@ edit of the NTC assumptions fails a test instead of changing results.
 """
 
 from pathlib import Path
+from typing import Any
 import re
 
 import pandas as pd
@@ -130,6 +131,14 @@ def read_line_capacities(database_path: Path) -> dict[str, tuple[float, float]]:
             select(LineData.LineName, LineData.rateA, LineData.rateA2)
         ).all()
     return {name: (rate_a, rate_a2) for name, rate_a, rate_a2 in lines}
+
+
+def copy_parameters(database_path: Path, **plugin_parameters: Any) -> dict[str, Any]:
+    """Plugin parameters for a database that copy_database listed as its copy."""
+    return {
+        **plugin_parameters,
+        "database_copies": [{"copy_name": str(database_path), "original_name": "any"}],
+    }
 
 
 def sqlite_scenario(database_path: Path) -> Scenario:
@@ -339,11 +348,12 @@ class TestNexusePlugin:
             ]
         ])
         sut = NexusePlugin(
-            {
-                "ntc_scenario": "any_scenario",
-                "years": [DATABASE_YEAR],
-                "ntc_csv_path": str(csv_path),
-            },
+            copy_parameters(
+                border_database,
+                ntc_scenario="any_scenario",
+                years=[DATABASE_YEAR],
+                ntc_csv_path=str(csv_path),
+            ),
             sqlite_scenario(border_database),
         )
 
@@ -364,7 +374,7 @@ class TestNexusePlugin:
     ):
         # Arrange
         sut = NexusePlugin(
-            {"ntc_scenario": scenario, "years": [DATABASE_YEAR]},
+            copy_parameters(border_database, ntc_scenario=scenario, years=[DATABASE_YEAR]),
             sqlite_scenario(border_database),
         )
 
@@ -376,11 +386,64 @@ class TestNexusePlugin:
             (scenario, DATABASE_YEAR)
         ]
 
+    def test_raises_when_database_is_not_a_copy(self, border_database: Path):
+        # Arrange
+        parameters = {
+            **copy_parameters(border_database, ntc_scenario=MARKET_COUPLING, years=[DATABASE_YEAR]),
+            "database_copies": [{"copy_name": "any_other_copy", "original_name": "any"}],
+        }
+        expected_message = (
+            f"Database '{border_database}' is not a copy made by copy_database "
+            f"(copies: ['any_other_copy']); run copy_database first, or set "
+            f"write_to_database = '{border_database}' to change it in place."
+        )
+
+        # Act & Assert
+        with pytest.raises(NtcConfigurationError, match=re.escape(expected_message)):
+            NexusePlugin(parameters, sqlite_scenario(border_database))
+
+    def test_changes_named_database_in_place(self, border_database: Path):
+        """No copy_database ran; write_to_database names the run's database instead."""
+        # Arrange
+        sut = NexusePlugin(
+            {
+                "ntc_scenario": MARKET_COUPLING,
+                "years": [DATABASE_YEAR],
+                "write_to_database": str(border_database),
+            },
+            sqlite_scenario(border_database),
+        )
+
+        # Act
+        sut.run()
+
+        # Assert
+        assert read_line_capacities(border_database) == EXPECTED_NTC_MW[
+            (MARKET_COUPLING, DATABASE_YEAR)
+        ]
+
+    def test_raises_when_write_to_database_names_another_database(self, border_database: Path):
+        # Arrange: the run's database is a copy, but the playlist names a different one.
+        parameters = {
+            **copy_parameters(border_database, ntc_scenario=MARKET_COUPLING, years=[DATABASE_YEAR]),
+            "write_to_database": "any_other_database",
+        }
+        expected_message = (
+            f"write_to_database is 'any_other_database', but this run uses database "
+            f"'{border_database}'; they must be the same."
+        )
+
+        # Act & Assert
+        with pytest.raises(NtcConfigurationError, match=re.escape(expected_message)):
+            NexusePlugin(parameters, sqlite_scenario(border_database))
+
     def test_dry_run_writes_nothing(self, border_database: Path):
         # Arrange
         capacities_before = read_line_capacities(border_database)
         sut = NexusePlugin(
-            {"ntc_scenario": MARKET_COUPLING, "years": [DATABASE_YEAR], "dry_run": True},
+            copy_parameters(
+                border_database, ntc_scenario=MARKET_COUPLING, years=[DATABASE_YEAR], dry_run=True
+            ),
             sqlite_scenario(border_database),
         )
 
@@ -397,7 +460,7 @@ class TestNexusePlugin:
             update(LineData).where(LineData.idLine == 1).values(line_type="AC"),
         )
         sut = NexusePlugin(
-            {"ntc_scenario": MARKET_COUPLING, "years": [DATABASE_YEAR]},
+            copy_parameters(border_database, ntc_scenario=MARKET_COUPLING, years=[DATABASE_YEAR]),
             sqlite_scenario(border_database),
         )
         expected_message = (
@@ -418,7 +481,7 @@ class TestNexusePlugin:
             .values(idFromBus=2, idToBus=1),
         )
         sut = NexusePlugin(
-            {"ntc_scenario": MARKET_COUPLING, "years": [DATABASE_YEAR]},
+            copy_parameters(border_database, ntc_scenario=MARKET_COUPLING, years=[DATABASE_YEAR]),
             sqlite_scenario(border_database),
         )
         expected_message = (
@@ -437,7 +500,7 @@ class TestNexusePlugin:
             delete(LineConfiguration).where(LineConfiguration.idLine == 2),
         )
         sut = NexusePlugin(
-            {"ntc_scenario": MARKET_COUPLING, "years": [DATABASE_YEAR]},
+            copy_parameters(border_database, ntc_scenario=MARKET_COUPLING, years=[DATABASE_YEAR]),
             sqlite_scenario(border_database),
         )
         expected_message = (
@@ -462,7 +525,7 @@ class TestNexusePlugin:
             idToBus=2,
         ))
         sut = NexusePlugin(
-            {"ntc_scenario": MARKET_COUPLING, "years": [DATABASE_YEAR]},
+            copy_parameters(border_database, ntc_scenario=MARKET_COUPLING, years=[DATABASE_YEAR]),
             sqlite_scenario(border_database),
         )
         expected_message = (
@@ -486,7 +549,7 @@ class TestNexusePlugin:
             idFromBus=1, idToBus=2,
         ))
         sut = NexusePlugin(
-            {"ntc_scenario": MARKET_COUPLING, "years": [DATABASE_YEAR]},
+            copy_parameters(border_database, ntc_scenario=MARKET_COUPLING, years=[DATABASE_YEAR]),
             sqlite_scenario(border_database),
         )
         expected_message = (
@@ -501,7 +564,7 @@ class TestNexusePlugin:
     def test_year_without_network_configuration_raises(self, border_database: Path):
         # Arrange: the database only has a 2040 configuration.
         sut = NexusePlugin(
-            {"ntc_scenario": MARKET_COUPLING, "years": [2050]},
+            copy_parameters(border_database, ntc_scenario=MARKET_COUPLING, years=[2050]),
             sqlite_scenario(border_database),
         )
         expected_message = (
@@ -521,7 +584,7 @@ class TestNexusePlugin:
             idNetworkConfig=7, year=DATABASE_YEAR
         ))
         sut = NexusePlugin(
-            {"ntc_scenario": MARKET_COUPLING, "years": [DATABASE_YEAR]},
+            copy_parameters(border_database, ntc_scenario=MARKET_COUPLING, years=[DATABASE_YEAR]),
             sqlite_scenario(border_database),
         )
         expected_message = (
@@ -542,7 +605,7 @@ class TestNexusePlugin:
         )
         capacities_before = read_line_capacities(border_database)
         sut = NexusePlugin(
-            {"ntc_scenario": MARKET_COUPLING, "years": [DATABASE_YEAR]},
+            copy_parameters(border_database, ntc_scenario=MARKET_COUPLING, years=[DATABASE_YEAR]),
             sqlite_scenario(border_database),
         )
 

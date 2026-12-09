@@ -154,12 +154,18 @@ class Parameters:
     to the shipped Ecoplan (2025) file."""
     dry_run: bool = False
     """Check everything and log each old -> new value, then roll back."""
+    database_copies: list[dict[str, str]] = field(default_factory=list)
+    """Set by copy_database; the plugin writes to a database listed here."""
+    write_to_database: str | None = None
+    """Name of a database to change in place though copy_database did not make
+    it, e.g. a study database built earlier. Must be the run's own database."""
 
 
 class NexusePlugin(Plugin):
     """
     Writes the Swiss border NTCs of one scenario of the NTC CSV into the
-    database. Run it after copy_database, so only the copy is changed.
+    database. Run it after copy_database, or name an existing database in
+    write_to_database to change it in place.
     """
 
     @classmethod
@@ -185,6 +191,7 @@ class NexusePlugin(Plugin):
             self.__parameters.years,
         )
         self.__data_context = scenario.get_data_context()
+        self.__check_database_is_copy()
         self.__engine = self.__create_engine(self.__data_context)
 
     def run(self) -> dict[str, Any]:
@@ -205,6 +212,29 @@ class NexusePlugin(Plugin):
             session.commit()
         logging.info(f"update_ntc: {len(self.__targets)} lines updated.")
         return {}
+
+    def __check_database_is_copy(self) -> None:
+        """Raise unless copy_database made this database or the playlist names it
+        in write_to_database, so no other database is changed by mistake."""
+        database_name = self.__data_context.name
+        write_to_database = self.__parameters.write_to_database
+        if write_to_database is not None:
+            if write_to_database != database_name:
+                raise NtcConfigurationError(
+                    f"write_to_database is '{write_to_database}', but this run uses "
+                    f"database '{database_name}'; they must be the same."
+                )
+            logging.warning(f"update_ntc changes database '{database_name}' in place.")
+            return
+        copy_names = [
+            database_copy["copy_name"] for database_copy in self.__parameters.database_copies
+        ]
+        if database_name not in copy_names:
+            raise NtcConfigurationError(
+                f"Database '{database_name}' is not a copy made by copy_database "
+                f"(copies: {copy_names}); run copy_database first, or set "
+                f"write_to_database = '{database_name}' to change it in place."
+            )
 
     @staticmethod
     def __create_engine(data_context: DataContext) -> Engine:

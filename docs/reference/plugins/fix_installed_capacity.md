@@ -6,7 +6,9 @@ runs. Every selected unit, candidate or not, becomes existing
 technology has no capacity left to invest in.
 
 Run it after `copy_database`; it refuses any database that `copy_database` did
-not make. `modules_playlists/fix_installed_capacity.toml` shows the order.
+not make. `modules_playlists/fix_installed_capacity.toml` shows the order. To
+change a database built earlier in place, name it in the plugin's parameters as
+`write_to_database = "<name>"`; it must be the database the run uses.
 
 ## Capacities file
 

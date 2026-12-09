@@ -1,4 +1,4 @@
-Technology,Year,percentage_per_annualizedCosts,annualized_costs [EUR/kW/Year],source
+Technology,Year,percentage_per_investmentCost,annualized_costs [EUR/kW/Year],source
 WindOn,2020,1.1775,,"Danish Energy Agency, inputs/technology_data_for_el_and_dh.xlsx"
 WindOn,2030,1.1775,,"Danish Energy Agency, inputs/technology_data_for_el_and_dh.xlsx"
 WindOn,2040,1.1775,,"Danish Energy Agency, inputs/technology_data_for_el_and_dh.xlsx"

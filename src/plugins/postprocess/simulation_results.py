@@ -73,16 +73,21 @@ class SimulationResults():
         unique_simulated_years.sort()
         return unique_simulated_years
 
+    def get_postprocess_output_folder(self, subfolder: str = "") -> str:
+        return os.path.join(self.postprocess_path, subfolder)
+
     def write_csv_in_postprocess(
         self,
         data_to_write: pd.DataFrame,
-        file_name: str
+        file_name: str,
+        subfolder: str = "",
+        index: bool = True
     ) -> None:
-        self.create_postprocess_folder()
-        data_to_write.to_csv(
-            os.path.join(self.__postprocess_output_folder, file_name)
-        )
-        logging.info(f"Writing file {os.path.join(self.__postprocess_output_folder, file_name)}")
+        output_folder = self.get_postprocess_output_folder(subfolder)
+        os.makedirs(output_folder, exist_ok=True)
+        output_path = os.path.join(output_folder, file_name)
+        data_to_write.to_csv(output_path, index=index)
+        logging.info(f"Writing file {output_path}")
 
     def create_postprocess_folder(self) -> None:
         os.makedirs(self.__postprocess_output_folder, exist_ok=True)

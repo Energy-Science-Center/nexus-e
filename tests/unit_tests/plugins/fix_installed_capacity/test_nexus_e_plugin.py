@@ -339,7 +339,41 @@ class TestNexusePlugin:
         }
         expected_message = (
             f"Database '{unit_database}' is not a copy made by copy_database "
-            f"(copies: ['any_other_copy']); run copy_database first."
+            f"(copies: ['any_other_copy']); run copy_database first, or set "
+            f"write_to_database = '{unit_database}' to change it in place."
+        )
+
+        # Act & Assert
+        with pytest.raises(CapacityConfigurationError, match=re.escape(expected_message)):
+            NexusePlugin(parameters=parameters, scenario=sqlite_scenario(unit_database))
+
+    def test_changes_named_database_in_place(self, unit_database, tmp_path):
+        """No copy_database ran; write_to_database names the run's database instead."""
+        # Arrange
+        capacities_path = write_capacities_file(tmp_path, ["2040,pv_a,,,15,,any source\n"])
+        parameters = {
+            **copy_parameters(unit_database, capacities_path, tmp_path),
+            "database_copies": [],
+            "write_to_database": str(unit_database),
+        }
+        plugin = NexusePlugin(parameters=parameters, scenario=sqlite_scenario(unit_database))
+
+        # Act
+        plugin.run()
+
+        # Assert
+        assert read_units(unit_database, 2040)["pv_a"].pmax_mw == 15.0
+
+    def test_raises_when_write_to_database_names_another_database(self, unit_database, tmp_path):
+        # Arrange: the run's database is a copy, but the playlist names a different one.
+        capacities_path = write_capacities_file(tmp_path, ["2040,pv_a,,,15,,any source\n"])
+        parameters = {
+            **copy_parameters(unit_database, capacities_path, tmp_path),
+            "write_to_database": "any_other_database",
+        }
+        expected_message = (
+            f"write_to_database is 'any_other_database', but this run uses database "
+            f"'{unit_database}'; they must be the same."
         )
 
         # Act & Assert

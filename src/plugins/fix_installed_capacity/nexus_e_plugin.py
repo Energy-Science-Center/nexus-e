@@ -49,7 +49,10 @@ class Parameters:
     dry_run: bool = False
     """Check everything, log and report each change, then roll back."""
     database_copies: list[dict[str, str]] = field(default_factory=list)
-    """Set by copy_database; the plugin only writes to a database listed here."""
+    """Set by copy_database; the plugin writes to a database listed here."""
+    write_to_database: str | None = None
+    """Name of a database to change in place though copy_database did not make
+    it, e.g. a study database built earlier. Must be the run's own database."""
     results_path: str | None = None
     """Set by Nexus-e; the change report is written there."""
 
@@ -89,9 +92,9 @@ class UnitChangeReportRow:
 
 class NexusePlugin(Plugin):
     """
-    Writes the capacities of the capacities CSV into the database copy and
-    reports every change in InstalledCapacityChanges.csv. Run it after
-    copy_database, so only the copy is changed.
+    Writes the capacities of the capacities CSV into the database and reports
+    every change in InstalledCapacityChanges.csv. Run it after copy_database,
+    or name an existing database in write_to_database to change it in place.
     """
 
     @classmethod
@@ -141,14 +144,26 @@ class NexusePlugin(Plugin):
         return {}
 
     def __check_database_is_copy(self) -> None:
-        """Raise unless copy_database made this database, so no original is changed."""
+        """Raise unless copy_database made this database or the playlist names it
+        in write_to_database, so no other database is changed by mistake."""
+        database_name = self.__data_context.name
+        write_to_database = self.__parameters.write_to_database
+        if write_to_database is not None:
+            if write_to_database != database_name:
+                raise CapacityConfigurationError(
+                    f"write_to_database is '{write_to_database}', but this run uses "
+                    f"database '{database_name}'; they must be the same."
+                )
+            logging.warning(f"fix_installed_capacity changes database '{database_name}' in place.")
+            return
         copy_names = [
             database_copy["copy_name"] for database_copy in self.__parameters.database_copies
         ]
-        if self.__data_context.name not in copy_names:
+        if database_name not in copy_names:
             raise CapacityConfigurationError(
-                f"Database '{self.__data_context.name}' is not a copy made by "
-                f"copy_database (copies: {copy_names}); run copy_database first."
+                f"Database '{database_name}' is not a copy made by copy_database "
+                f"(copies: {copy_names}); run copy_database first, or set "
+                f"write_to_database = '{database_name}' to change it in place."
             )
 
     @staticmethod

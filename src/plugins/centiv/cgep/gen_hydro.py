@@ -2,14 +2,19 @@ from __future__ import division
 from pyomo.environ import *  # @UnusedWildImport
 
 import numpy as np
+from pyomo.core.expr.numvalue import NumericValue
 
 class HydroGenerators:
-    def __init__(self, state, gens):
+    def __init__(self, state, gens, first_october_period: int | None = None):
+        """first_october_period: model period that opens 1 October. When set, dams and
+        non-daily pumps run the year as a cycle pinned at that date (hydro_october_level.py);
+        None keeps the start at the first period and the end condition."""
         num_snaphots = state.num_snaphots
         self.num_snaphots = num_snaphots
         self.state = state
         self.model = state.model
         self.generators = gens
+        self.first_october_period = first_october_period
         self.model.Months = RangeSet(0, 11) #for SoC validation constraint
         
         """
@@ -30,12 +35,24 @@ class HydroGenerators:
     def select_gen(self, l):
         return SetOf(l)
 
+    def _previous_soc(self, g: int, t: int, start_level: NumericValue) -> NumericValue:
+        """Return SoC of seasonal unit g at the end of the period before t.
+
+        For t = 0 this is start_level, or SoC of the last period when the year runs as
+        a cycle pinned at 1 October.
+        """
+        if t > 0:
+            return self.model.SoC[g, t - 1]
+        if self.first_october_period is None:
+            return start_level
+        return self.model.SoC[g, self.num_snaphots - 1]
+
     """
     sets operational constraints for hydro dams
     inputs are: 
         Minimum/Maximum storage capacity for energy storage unit [MWh]
         Maximum turbine power for energy storage unit [MW]
-        Initial capacity of storage unit at T0 [MWh]
+        Initial capacity of storage unit at T0, or entering 1 October when first_october_period is set [share of Emax, -]
         Inflows [Capacity Factor]
         Turbine efficiency
     spillage is allowed 
@@ -78,14 +95,17 @@ class HydroGenerators:
         self.model.SoCHydroDamCon = Constraint(
             GENS, 
             self.model.TimePeriods,
-            rule=lambda m,g,t: m.SoC[g,t] == (m.CapacityT0HydroDam[g] if t == 0 else m.SoC[g,t-1]) - tpResolution * m.PowerGenerated[g,t]/eff_turbine[g] + tpResolution * m.MaxPowerTurbineHydroDam[g] * m.HourlyInflowsDam[g,t] - m.Spill[g,t]) #should multiply this constraint by the time step to get energy (in this case our timestep is hour so everything works out)
+            rule=lambda m,g,t: m.SoC[g,t] == self._previous_soc(g, t, m.CapacityT0HydroDam[g]) - tpResolution * m.PowerGenerated[g,t]/eff_turbine[g] + tpResolution * m.MaxPowerTurbineHydroDam[g] * m.HourlyInflowsDam[g,t] - m.Spill[g,t]) #should multiply this constraint by the time step to get energy (in this case our timestep is hour so everything works out)
         self.model.SpillDamCon = Constraint(
             GENS,
             self.model.TimePeriods,
             rule=lambda m,g,t: m.Spill[g,t] <= m.MaxPowerTurbineHydroDam[g])
+        # With first_october_period set, the year is a closed cycle with no end: the same
+        # constraint then fixes the level entering 1 October instead of bounding the end level.
         self.model.EqualEnergyDamCon = Constraint(
             GENS,
-            rule=lambda m,g: m.SoC[g,self.num_snaphots-1] >= (m.CapacityT0HydroDam[g]))
+            rule=lambda m,g: (m.SoC[g,self.num_snaphots-1] >= (m.CapacityT0HydroDam[g])) if self.first_october_period is None
+                             else (m.SoC[g,self.first_october_period-1] == m.CapacityT0HydroDam[g]))
 
       
     """
@@ -93,7 +113,7 @@ class HydroGenerators:
     inputs are: 
         Minimum/Maximum storage capacity for energy storage unit [MWh]
         Maximum turbine/pump power for energy storage unit [MW]
-        Initial capacity of storage unit at T0 [MWh]
+        Initial capacity of storage unit at T0, or entering 1 October when first_october_period is set [share of Emax, -]
         Inflows [Capacity Factor]
         Pump efficiency
         Turbine efficiency
@@ -141,14 +161,17 @@ class HydroGenerators:
         self.model.SoCHydroCon1 = Constraint(
             GENS, 
             self.model.TimePeriods,
-            rule=lambda m,g,t: m.SoC[g,t] == (m.CapacityT0Hydro[g] if t == 0 else m.SoC[g,t-1]) - tpResolution * m.PowerGenerated[g,t]/eff_turbine[g] + tpResolution * m.PowerConsumed[g,t]*eff_pump[g] + tpResolution * m.MaxPowerTurbineHydro[g] * m.HourlyInflows[g,t] - m.Spill[g,t]) #should multiply this constraint by the time step to get energy (in this case our timestep is hour so everything works out)        
+            rule=lambda m,g,t: m.SoC[g,t] == self._previous_soc(g, t, m.CapacityT0Hydro[g]) - tpResolution * m.PowerGenerated[g,t]/eff_turbine[g] + tpResolution * m.PowerConsumed[g,t]*eff_pump[g] + tpResolution * m.MaxPowerTurbineHydro[g] * m.HourlyInflows[g,t] - m.Spill[g,t]) #should multiply this constraint by the time step to get energy (in this case our timestep is hour so everything works out)
         self.model.SpillPumpCon = Constraint(
             GENS,
             self.model.TimePeriods,
             rule=lambda m,g,t: m.Spill[g,t] <= m.MaxPowerTurbineHydro[g])
+        # With first_october_period set, the year is a closed cycle with no end: the same
+        # constraint then fixes the level entering 1 October instead of bounding the end level.
         self.model.EqualEnergyCon = Constraint(
             GENS,
-            rule=lambda m,g: m.SoC[g,self.num_snaphots-1] >= (m.CapacityT0Hydro[g]))
+            rule=lambda m,g: (m.SoC[g,self.num_snaphots-1] >= (m.CapacityT0Hydro[g])) if self.first_october_period is None
+                             else (m.SoC[g,self.first_october_period-1] == m.CapacityT0Hydro[g]))
     
     """
     sets operational constraints for pumped hydro power plants which operate on a daily cycle
@@ -245,8 +268,7 @@ class HydroGenerators:
             self.model.TimePeriods,
             GENS,
             rule=lambda m, t, g: ((m.ActualUpFRReserveDam[g,t] + m.ActualUpRRReserveDam[g,t])*tpResolution <=
-                                  ((m.SoC[g, t - 1] - m.MinEnergyCapacityHydroDam[g]) if t > 0
-                                   else (m.CapacityT0HydroDam[g] - m.MinEnergyCapacityHydroDam[g]))))
+                                  self._previous_soc(g, t, m.CapacityT0HydroDam[g]) - m.MinEnergyCapacityHydroDam[g]))
 
         #link to reserves in reserves.
         for t in self.model.TimePeriods:
@@ -283,8 +305,7 @@ class HydroGenerators:
             self.model.TimePeriods,
             GENS,
             rule=lambda m, t, g: ((m.ActualDownFRReserveDam[g,t] + m.ActualDownRRReserveDam[g,t])*tpResolution <=
-                                  ((-m.SoC[g, t - 1] + m.MaxEnergyCapacityHydroDam[g]) if t > 0
-                                   else (- m.CapacityT0HydroDam[g] + m.MaxEnergyCapacityHydroDam[g]))))
+                                  - self._previous_soc(g, t, m.CapacityT0HydroDam[g]) + m.MaxEnergyCapacityHydroDam[g]))
 
         #link to reserves in reserves.
         for t in self.model.TimePeriods:
@@ -330,8 +351,7 @@ class HydroGenerators:
             self.model.TimePeriods,
             GENS,
             rule=lambda m, t, g: ((m.ActualUpFRReservePumped[g,t] + m.ActualUpRRReservePumped[g,t])*tpResolution <=
-                                  ((m.SoC[g, t - 1] - m.MinEnergyCapacityHydro[g]) if t > 0
-                                  else (m.CapacityT0Hydro[g] - m.MinEnergyCapacityHydro[g]))))
+                                  self._previous_soc(g, t, m.CapacityT0Hydro[g]) - m.MinEnergyCapacityHydro[g]))
 
         # link to reserves in reserves.
         for t in self.model.TimePeriods:
@@ -368,8 +388,7 @@ class HydroGenerators:
             self.model.TimePeriods,
             GENS,
             rule=lambda m, t, g: ((m.ActualDownFRReservePumped[g,t] + m.ActualDownRRReservePumped[g,t])*tpResolution <=
-                                  ((-m.SoC[g, t - 1] + m.MaxEnergyCapacityHydro[g]) if t > 0
-                                  else (- m.CapacityT0Hydro[g] + m.MaxEnergyCapacityHydro[g]))))
+                                  - self._previous_soc(g, t, m.CapacityT0Hydro[g]) + m.MaxEnergyCapacityHydro[g]))
 
         # link to reserves in reserves.
         for t in self.model.TimePeriods:

@@ -78,7 +78,7 @@ class HydroGenerators:
         self.model.SoCHydroDamCon = Constraint(
             GENS, 
             self.model.TimePeriods,
-            rule=lambda m,g,t: m.SoC[g,t] == (m.CapacityT0HydroDam[g] if t == 0 else m.SoC[g,t-1]) - tpResolution * m.PowerGenerated[g,t]/eff_turbine[g] + tpResolution * m.MaxPowerTurbineHydroDam[g] * m.HourlyInflowsDam[g,t] - m.Spill[g,t]) #should multiply this constraint by the time step to get energy (in this case our timestep is hour so everything works out)
+            rule=lambda m,g,t: m.SoC[g,t] == (m.CapacityT0HydroDam[g] if t == 0 else m.SoC[g,t-1]) - tpResolution * m.PowerGenerated[g,t]/eff_turbine[g] + tpResolution * m.MaxPowerTurbineHydroDam[g] * m.HourlyInflowsDam[g,t] - m.Spill[g,t] * tpResolution) #should multiply this constraint by the time step to get energy (in this case our timestep is hour so everything works out)
         self.model.SpillDamCon = Constraint(
             GENS,
             self.model.TimePeriods,
@@ -141,7 +141,7 @@ class HydroGenerators:
         self.model.SoCHydroCon1 = Constraint(
             GENS, 
             self.model.TimePeriods,
-            rule=lambda m,g,t: m.SoC[g,t] == (m.CapacityT0Hydro[g] if t == 0 else m.SoC[g,t-1]) - tpResolution * m.PowerGenerated[g,t]/eff_turbine[g] + tpResolution * m.PowerConsumed[g,t]*eff_pump[g] + tpResolution * m.MaxPowerTurbineHydro[g] * m.HourlyInflows[g,t] - m.Spill[g,t]) #should multiply this constraint by the time step to get energy (in this case our timestep is hour so everything works out)        
+            rule=lambda m,g,t: m.SoC[g,t] == (m.CapacityT0Hydro[g] if t == 0 else m.SoC[g,t-1]) - tpResolution * m.PowerGenerated[g,t]/eff_turbine[g] + tpResolution * m.PowerConsumed[g,t]*eff_pump[g] + tpResolution * m.MaxPowerTurbineHydro[g] * m.HourlyInflows[g,t] - m.Spill[g,t] * tpResolution) #should multiply this constraint by the time step to get energy (in this case our timestep is hour so everything works out)        
         self.model.SpillPumpCon = Constraint(
             GENS,
             self.model.TimePeriods,
@@ -203,7 +203,7 @@ class HydroGenerators:
         self.model.SoCHydroDayCon1 = Constraint(
             GENS, 
             self.model.TimePeriods,
-            rule=lambda m,g,t: m.SoC[g,t] == (m.CapacityT0HydroDay[g] if t == 0 else m.SoC[g,t-1]) - tpResolution * m.PowerGenerated[g,t] / eff_turbine_day[g] + tpResolution * m.PowerConsumed[g,t] * eff_pump_day[g] + tpResolution * m.MaxPowerTurbineHydroDay[g] * m.HourlyInflowsDay[g,t] - m.Spill[g,t]) #should multiply this constraint by the time step to get energy (in this case our timestep is hour so everything works out)        
+            rule=lambda m,g,t: m.SoC[g,t] == (m.CapacityT0HydroDay[g] if t == 0 else m.SoC[g,t-1]) - tpResolution * m.PowerGenerated[g,t] / eff_turbine_day[g] + tpResolution * m.PowerConsumed[g,t] * eff_pump_day[g] + tpResolution * m.MaxPowerTurbineHydroDay[g] * m.HourlyInflowsDay[g,t] - m.Spill[g,t] * tpResolution) #should multiply this constraint by the time step to get energy (in this case our timestep is hour so everything works out)        
         self.model.SpillPumpDayCon = Constraint(
             GENS,
             self.model.TimePeriods,

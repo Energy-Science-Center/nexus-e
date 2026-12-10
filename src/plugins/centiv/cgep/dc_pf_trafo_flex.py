@@ -129,12 +129,15 @@ class DC_PowerFlow_TrafoFlex(object):
     def set_line(self, reactance, tap_ratio, line_power_limit_forward_direction, line_power_limit_backward_direction, type): 
         # reactance is the x value from mpc.branch struct
         # line limit is rateA (apparent power) value from mpc.branch struct
+
+        ac_lines = [l for l in self.model.Lines if type[l] == 'AC']
+        self.model.AClines = Set(initialize=ac_lines)
+
         self.model.B = Param(
-            self.model.Lines,
+            self.model.AClines,
             within=NonNegativeReals,
-            initialize=lambda m,l: (
-                1/(reactance[l] * tap_ratio[l]) if type[l] == 'AC' else None) 
-        )      
+            initialize=lambda m,l: 1/(reactance[l] * tap_ratio[l])
+        )    
         self.model.line_power_limit_forward_direction = Param(
             self.model.Lines,
             within=NonNegativeReals,
@@ -272,13 +275,21 @@ class DC_PowerFlow_TrafoFlex(object):
         
         # weekly (energy conservation)
         # all energy charged weekly must be the same in the unshifted, and shifted profiles. 
-        self.model.WeeklyShiftZeroeMobCon = Constraint(
-            self.model.Buses,
-            index_con_weeks,
-            rule=lambda m,b,i: sum(m.eMobLoadShiftUp[b,24*i+ti] * tpRes - m.eMobLoadShiftDown[b,24*i+ti] * tpRes for ti in range(int(168/tpRes))) == 0)
-        self.model.WeeklyShiftZeroeMobCon_finalday = Constraint(
-            self.model.Buses,
-            rule=lambda m,b: sum(m.eMobLoadShiftUp[b,24*(num_days-1)+ti] - m.eMobLoadShiftDown[b,24*(num_days-1)+ti] for ti in range(24)) == 0) # to complete the constraint for the last day of the year 
+        if tpRes == 1:
+            self.model.WeeklyShiftZeroeMobCon = Constraint(
+                self.model.Buses,
+                index_con_weeks,
+                rule=lambda m,b,i: sum(m.eMobLoadShiftUp[b,24*i+ti] * tpRes - m.eMobLoadShiftDown[b,24*i+ti] * tpRes for ti in range(int(168/tpRes))) == 0)
+            self.model.WeeklyShiftZeroeMobCon_finalday = Constraint(
+                self.model.Buses,
+                rule=lambda m,b: sum(m.eMobLoadShiftUp[b,24*(num_days-1)+ti] - m.eMobLoadShiftDown[b,24*(num_days-1)+ti] for ti in range(24)) == 0) # to complete the constraint for the last day of the year 
+        else:
+            # Sampled-day runs, e.g. every 8th day:
+            # each sampled 24-hour block must be EV-energy-neutral.
+            self.model.DailyShiftZeroeMobCon = Constraint(
+                self.model.Buses,
+                index_con,
+                rule=lambda m,b,i: sum(m.eMobLoadShiftUp[b, 24*i + ti] - m.eMobLoadShiftDown[b, 24*i + ti] for ti in range(24)) == 0)
 
     def limit_tso_dso_flows(self, GENS, gen_nodes, trafo_limit_mf):
         # Sets the constraints on power flow through the TSO-DSO interconnecting trafos
@@ -404,14 +415,14 @@ class DC_PowerFlow_TrafoFlex(object):
                     sum((1 -loss_factor[l]) * m.ActivePower[l,t] if type[l] == 'DC'
                         else m.ActivePower[l,t] for l in node_end_lines[0])               -
                     sum(m.Demand[b,t] for b in buses_CH)                                                         -
-                    sum(m.PowerConsumed[gen,t] for gen in gens_at_node[buses_CH[0]])                -
+                    sum(m.PowerConsumed[gen,t] for gen in gens_at_node[0])                -
                     sum(m.LoadShiftUp[b,t] for b in buses_CH)                                                    -
                     sum(m.HeatPumpFlexLoad[b,t] for b in buses_CH)                                               -
                     sum(m.eMobLoadShiftUp[b,t] for b in buses_CH)                                                +
                     sum(m.LostLoad[b,t] for b in buses_CH)                                                       +
                     sum(m.LoadShiftDown[b,t] for b in buses_CH)                                                  +
                     sum(m.eMobLoadShiftDown[b,t] for b in buses_CH)                                              +
-                    sum(m.PowerGenerated[gen,t] for gen in gens_at_node[buses_CH[0]]) == 0) #sum of all buses in CH must be equal to zero          
+                    sum(m.PowerGenerated[gen,t] for gen in gens_at_node[0]) == 0) #sum of all buses in CH must be equal to zero          
 
 
     def connect_buses_distIv_injection(self, line_start, line_end, type, gen_nodes, loss_factor):
@@ -430,9 +441,7 @@ class DC_PowerFlow_TrafoFlex(object):
         self.model.PowerFlowCon_AClines = Constraint(
             self.model.Lines,
             self.model.TimePeriods,
-            rule=lambda m,l,t:( 
-                m.ActivePower[l,t] == m.B[l]*(m.V_angle[line_start[l],t] - m.V_angle[line_end[l],t]) if type[l] == 'AC'  
-                else Constraint.Skip)
+            rule=lambda m,l,t: m.ActivePower[l,t] == m.B[l]*(m.V_angle[line_start[l],t] - m.V_angle[line_end[l],t])
         )
        
         self.model.NodalConstraint = Constraint(
@@ -477,7 +486,7 @@ class DC_PowerFlow_TrafoFlex(object):
                 + sum(m.ActivePower[l,t] * tpRes for l in BORDERLINES for t in m.ONDTimePeriods)
                 >= (-(1e6 / baseMVA) * netImportLimit))
 
-    def set_RES_target_DistIv(self, GENS_biomass_and_geothermal, GENS_candidates, GENS_PV_existing, GENS_wind_existing, res_target, tpResolution, baseMVA):
+    def set_RES_target_DistIv(self, GENS_biomass_and_geothermal, GENS_candidates, GENS_PV_existing, GENS_wind_existing, res_target, tpResolution, baseMVA, oversize_factor: float = 1.0):
         """
         sets RES target across all time periods with DistIv participation
 
@@ -500,12 +509,12 @@ class DC_PowerFlow_TrafoFlex(object):
                            self.model.TimePeriods)
                      + sum(m.PowerProductionWind[g, t] * tpResolution for g in GENS_wind_existing for t in
                            self.model.TimePeriods))
-                    >= (res_target / baseMVA))
+                    >= (res_target / baseMVA) * oversize_factor)
             # PowerGenerated is the actual generation. PowerProduction is the potential generation. PowerGenerated for PV from DistIv corresponds to the potential generation.
             # RES target is reduced by the DistIv injections
         self.model.RESConDistIv = Constraint(rule=constraintRule)
 
-    def set_RES_target(self, GENS_biomass_and_geothermal, GENS_candidates, GENS_PV_existing, GENS_wind_existing, res_target, tpResolution, baseMVA):
+    def set_RES_target(self, GENS_biomass_and_geothermal, GENS_candidates, GENS_PV_existing, GENS_wind_existing, res_target, tpResolution, baseMVA, oversize_factor: float = 1.0):
         """
         sets RES target across all time periods
 
@@ -526,12 +535,12 @@ class DC_PowerFlow_TrafoFlex(object):
                            self.model.TimePeriods)
                      + sum(m.PowerProductionWind[g, t] * tpResolution for g in GENS_wind_existing for t in
                            self.model.TimePeriods))
-                    >= (res_target / baseMVA))
+                    >= (res_target / baseMVA) * oversize_factor)
             # PowerGenerated is the actual generation. PowerProduction is the potential generation. PowerGenerated for PV from DistIv corresponds to the potential generation.
             # RES target is reduced by the DistIv injections
         self.model.RESCon = Constraint(rule=constraintRule)
 
-    def set_PROD_target(self, GENS_biomass_and_geothermal, GENS_candidates, GENS_nuclear_candidates, GENS_PV_existing, GENS_wind_existing, res_target, tpResolution, baseMVA):
+    def set_PROD_target(self, GENS_biomass_and_geothermal, GENS_candidates, GENS_nuclear_candidates, GENS_PV_existing, GENS_wind_existing, res_target, tpResolution, baseMVA, oversize_factor: float = 1.0):
         """
         sets RES target across all time periods, including nuclear as a RES generation
 
@@ -553,7 +562,7 @@ class DC_PowerFlow_TrafoFlex(object):
                 + sum(m.PowerProductionWind[g, t] * tpResolution for g in GENS_wind_existing for t in
                     self.model.TimePeriods)
                 + sum(m.PowerGenerated[g, t] * tpResolution for g in GENS_nuclear_candidates for t in
-                    self.model.TimePeriods)) >= (res_target / baseMVA))
+                    self.model.TimePeriods)) >= ( oversize_factor * res_target / baseMVA))
             # PowerGenerated is the actual generation. PowerProduction is the potential generation. PowerGenerated for PV from DistIv corresponds to the potential generation.
             # RES target is reduced by the DistIv injections
         self.model.RESCon = Constraint(rule=constraintRule)

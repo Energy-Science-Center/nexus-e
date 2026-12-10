@@ -351,9 +351,10 @@ def saveVarParDuals(model: pyo.ConcreteModel, results_folder: str, export_duals_
             result_values.columns = ["value"] + result_values.columns.tolist()[1:]
 
             # extract names of the domain sets
-            if variable.index_set()._implicit_subsets is None:
+            idx_set = variable.index_set()
+            if not hasattr(idx_set, '_implicit_subsets') or idx_set._implicit_subsets is None:
                 header_list = [
-                    variable.index_set().name,
+                    idx_set.name if hasattr(idx_set, 'name') else str(variable.name) + '_index',
                 ]
             else:
                 header_list = [

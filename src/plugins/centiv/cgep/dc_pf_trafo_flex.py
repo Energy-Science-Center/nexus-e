@@ -291,45 +291,6 @@ class DC_PowerFlow_TrafoFlex(object):
                 index_con,
                 rule=lambda m,b,i: sum(m.eMobLoadShiftUp[b, 24*i + ti] - m.eMobLoadShiftDown[b, 24*i + ti] for ti in range(24)) == 0)
 
-    def limit_tso_dso_flows(self, GENS, gen_nodes, trafo_limit_mf):
-        # Sets the constraints on power flow through the TSO-DSO interconnecting trafos
-
-        # define the DSO generation units - node connection
-        gens_at_node = {node: [gen for gen in GENS if gen_nodes[gen] == node] for node in range(self.num_nodes)}
-
-        # set the parameter defining the power flow limit on the TSO-DSO trafos
-        self.model.TrafoPLimit = Param(
-            self.model.Buses,
-            within=NonNegativeReals,
-            initialize=lambda m,b: max(m.Demand[b, :]) * trafo_limit_mf)
-
-        # Define the buses with nonzero load
-        self.model.LoadBuses = Set(initialize=[b for b in self.model.Buses if sum(self.model.Demand[b, :]) > 0])
-
-        self.model.tso_dso_trafo_power_flow_upper_limit = Constraint(
-            self.model.LoadBuses,
-            self.model.TimePeriods,
-            rule=lambda m, b, t: sum(m.PowerGenerated[gen, t] for gen in gens_at_node[b])
-                                 - m.Demand[b, t]
-                                 - m.LoadShiftUp[b, t]
-                                 - m.eMobLoadShiftUp[b, t]
-                                 - m.HeatPumpFlexLoad[b, t]
-                                 + m.LoadShiftDown[b, t]
-                                 + m.eMobLoadShiftDown[b, t]
-                                 + m.LostLoad[b, t] <= m.TrafoPLimit[b])
-
-        self.model.tso_dso_trafo_power_flow_lower_limit = Constraint(
-            self.model.LoadBuses,
-            self.model.TimePeriods,
-            rule=lambda m, b, t: sum(m.PowerGenerated[gen, t] for gen in gens_at_node[b])
-                                 - m.Demand[b, t]
-                                 - m.LoadShiftUp[b, t]
-                                 - m.eMobLoadShiftUp[b, t]
-                                 - m.HeatPumpFlexLoad[b, t]
-                                 + m.LoadShiftDown[b, t]
-                                 + m.eMobLoadShiftDown[b, t]
-                                 + m.LostLoad[b, t] >= - m.TrafoPLimit[b])
-
 
     def connect_buses(self, line_start, line_end, type, gen_nodes, loss_factor, single_electric_node=False, buses_CH=[], bus_neighbor_NTC_rep=[], bus_neighbor_no_NTC_rep=[]):        
         # sets the constraint for nodal balance so we use it instead of set_demand (see system_state.py) when incorporating the DC constraints

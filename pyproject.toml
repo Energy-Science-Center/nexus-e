@@ -14,6 +14,7 @@ dependencies = [
     "mesa==2.3.4",
     "mysql-connector-python>=9.2.0",
     "netcdf4>=1.7.3",
+    "networkx>=3.4.2,<4",
     "nexus-e-interface",
     "numpy==1.26.4",
     "openpyxl==3.1.5",

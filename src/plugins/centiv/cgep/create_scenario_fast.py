@@ -189,9 +189,6 @@ class Config():
     CH4pmin: float = 0.45
     """Percentage of Pmax set for the minimum operating point of the methanation reactor"""
     
-    alpha_ex_CentIv: float = 0
-    """TSO-DSO Power flow limit is set at alpha_ex_CentIv * maximum load at that node."""
-    
     force_resolve_market_stage: bool = True
     """If True, runs a second dispatch optimization with investments fixed to the results of the investment stage.
     If False, exports results directly from the investment stage solution."""
@@ -230,9 +227,6 @@ class Config():
     
     disableREStarget: bool = False
     """Disable RES target for the simulation"""
-    
-    enableTSODSOlimit: bool = False
-    """Enable TSO-DSO Power flow limit"""
 
     single_electric_node: bool = False
     """Flag for whether we want to run the simulation with a single electric node (True) or not (False, that is, with multiple electric nodes based on DC load flow)"""
@@ -2892,12 +2886,6 @@ class DataImport(object):
             #nodal balance at each bus
             DCPF.connect_buses_distIv_injection(line_start=line_idFromBus, line_end=line_idToBus, type=line_type, gen_nodes=gen_idBus, loss_factor = line_loss_factor)
             
-            # TSO-DSO trafo power limit
-            if config.alpha_ex_CentIv > 0 and config.enableTSODSOlimit:
-                print(".....TSO-DSO flows are limited with alpha: " + str(config.alpha_ex_CentIv))
-                DCPF.limit_tso_dso_flows(GENS=dso, gen_nodes=gen_idBus, trafo_limit_mf=config.alpha_ex_CentIv)
-            else:
-                print(".....TSO-DSO flows are NOT limited")
             #set total annual exports to equal total annual imports
             if config.equalexportsimports_required: 
                 DCPF.set_equal_annual_exportimport(cross_border_lines_CH, config.resolution_in_days)
@@ -3072,12 +3060,6 @@ class DataImport(object):
                         num_days=self.days,
                         tpRes=config.resolution_in_days)
             DCPF.connect_buses(line_start=line_idFromBus, line_end=line_idToBus, type = line_type, gen_nodes=gen_idBus, loss_factor = line_loss_factor, single_electric_node=config.single_electric_node, buses_CH = buses_CH, bus_neighbor_NTC_rep = bus_neighbor_NTC_rep, bus_neighbor_no_NTC_rep = bus_neighbor_no_NTC_rep)
-            # TSO-DSO trafo power limit
-            if config.alpha_ex_CentIv > 0 and config.enableTSODSOlimit:
-                print(".....TSO-DSO flows are limited with alpha: " + str(config.alpha_ex_CentIv))
-                DCPF.limit_tso_dso_flows(GENS=dso, gen_nodes=gen_idBus, trafo_limit_mf=config.alpha_ex_CentIv)
-            else:
-                print(".....TSO-DSO flows are NOT limited")
             #set total annual exports to equal total annual imports
             if config.equalexportsimports_required:
                 DCPF.set_equal_annual_exportimport(cross_border_lines_CH, config.resolution_in_days)

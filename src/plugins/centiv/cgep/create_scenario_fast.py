@@ -2107,7 +2107,7 @@ class DataImport(object):
         TCR = merge_dict(TCR_UP, TCR_DN)
         reserves_timeseries = merge_dict(SCR, TCR)
 
-        #9.Trim time series data using resolution config.tpResolution
+        #9.Trim time series data using resolution config.resolution_in_days
         res_change = ChangeResolution(config.timeperiods, config.resolution_in_days)
         res_change.remap_hours_dict_in_dict(renewables_timeseries)
         res_change.remap_hours_dict_in_dict(fuelprice_timeseries)
@@ -2506,7 +2506,7 @@ class DataImport(object):
                 {k:self.generators[k]['E_ini'] for k in Dams_agg},
                 {k:renewables_timeseries[k] for k in Dams_agg},
                 {k:self.generators[k]['eta_dis'] for k in Dams_agg},
-                config.tpResolution)
+                config.resolution_in_days)
 
             #13.3.2...Set up hydro pumped constraints (for all pumped storages in CH and abroad except daily storages)
             hydro.set_hydro_power_Pumped(hydro_Pumped_notdaily,
@@ -2518,7 +2518,7 @@ class DataImport(object):
                 {k:renewables_timeseries[k] for k in hydro_Pumped_notdaily},
                 {k:self.generators[k]['eta_ch'] for k in hydro_Pumped_notdaily},
                 {k:self.generators[k]['eta_dis'] for k in hydro_Pumped_notdaily},
-                config.tpResolution)
+                config.resolution_in_days)
             #13.3.3...Set up hydro pumped constraints for daily storages
             hydro.set_hydro_power_Pumped_daily(hydro_Pumped_CH_daily,
                 {k:0 for k in hydro_Pumped_CH_daily}, #Emin is 0 in database
@@ -2529,7 +2529,7 @@ class DataImport(object):
                 {k:renewables_timeseries[k] for k in hydro_Pumped_CH_daily},
                 {k:self.generators[k]['eta_ch'] for k in hydro_Pumped_CH_daily},
                 {k:self.generators[k]['eta_dis'] for k in hydro_Pumped_CH_daily},
-                config.tpResolution)
+                config.resolution_in_days)
             #hydro.set_min_pumping(hydro_Pumped_CH, args.tpResolution)
         else: 
             #we still use the aggregated constraints for the surrounding countries' aggregated dispatchable hydro gens
@@ -2544,7 +2544,7 @@ class DataImport(object):
                 {k:self.generators[k]['E_ini'] for k in hydro_Dam_notCH},
                 {k:renewables_timeseries[k] for k in hydro_Dam_notCH},
                 {k:self.generators[k]['eta_dis'] for k in hydro_Dam_notCH},
-                config.tpResolution)
+                config.resolution_in_days)
             #13.3.2...Set up hydro pumped constraints (for all pumped storages abroad, we assume there are no aggregated daily storages)
             hydro_not_ch.set_hydro_power_Pumped(hydro_Pumped_notCH,
                 {k:0 for k in hydro_Pumped_notCH}, #Emin is 0 in database
@@ -2555,14 +2555,14 @@ class DataImport(object):
                 {k:renewables_timeseries[k] for k in hydro_Pumped_notCH},
                 {k:self.generators[k]['eta_ch'] for k in hydro_Pumped_notCH},
                 {k:self.generators[k]['eta_dis'] for k in hydro_Pumped_notCH},
-                config.tpResolution)
+                config.resolution_in_days)
             hydrocasc, reservoir_params = build_hydro_cascade(
                 opt, self.generators, self.reservoirs, detailed_hydrocasc_gens_connected,
                 reservoir_timeseries,
                 HydroCascadeSettings(
                     level=config.hydro_aggregation_level, groups_file=config.hydro_reservoir_groups_file,
                     scenario_year=self.ScenarioYear, base_mva=baseMVA,
-                    time_step_hours=config.tpResolution, results_folder=Path(results_folder),
+                    time_step_hours=config.resolution_in_days, results_folder=Path(results_folder),
                 ),
             )
             # Duration over which reserve provision must be energetically feasible, 
@@ -2585,7 +2585,7 @@ class DataImport(object):
             {k:self.generators[k]['eta_ch'] for k in existing_batteries},
             {k:self.generators[k]['eta_dis'] for k in existing_batteries},
             config.battDIS,
-            1) #config.tpResolution
+            1) #config.resolution_in_days
         batteries2 = BatteryStoragesInvest(opt, candidates_batteries)
         batteries2.set_battery_daily_invest({k:self.generators[k]['Emin']/baseMVA for k in candidates_batteries},
             {k:self.generators[k]['Emax']/baseMVA for k in candidates_batteries},
@@ -2595,7 +2595,7 @@ class DataImport(object):
             {k:self.generators[k]['eta_ch'] for k in candidates_batteries},
             {k:self.generators[k]['eta_dis'] for k in candidates_batteries},
             config.battDIS,
-            1) #config.tpResolution
+            1) #config.resolution_in_days
 
         #12.3.5...Set up p2x constraints for candidate p2x units
         existing_p2x = [item for item in p2x if item not in candidates_P2X] #existing p2x should be later incorporated in the P2XInvest class to simplify the handling of the CH4 and H2 requirements
@@ -2639,7 +2639,7 @@ class DataImport(object):
             P2X1 = P2XInvest_Empty(opt, candidates_P2X, candidates_P2X_notH2connected) 
 
         #set end conditions for storage level during each month (for validation purposes)
-        #if self.ScenarioYear == 2015 and config.tpResolution == 1:
+        #if self.ScenarioYear == 2015 and config.resolution_in_days == 1:
         #    hydro_CH = hydro_Dam_CH + hydro_Pumped_CH_notdaily
         #    monthly_end_conditions = [24 * numOfDay - 1 for numOfDay in [31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334, 365]] #we count from 0 and not 1
         #    monthly_level = [3995000, 2217000, 1303000, 1034000, 2309000, 4360000, 6027000, 7381000, 7781000, 6763000, 5342000, 4204000] #in mwh from bfe for 2015
@@ -3243,7 +3243,7 @@ class DataImport(object):
         print('.... Calling gurobi')
         print('')
         """
-        if config.tpResolution == 8 and config.idScenario == 5 and config.continvest_required == 0: #scenario 5 refers to year 2050 
+        if config.resolution_in_days == 8 and config.idScenario == 5 and config.continvest_required == 0: #scenario 5 refers to year 2050 
             opt.solve_2050_tpRes8() #spends some time looking for a heuristic solution if the problem is a MILP
         elif config.continvest_required == 1 and config.contnuclear_required == 1:
             opt.solve_linear() #lower tolerance for barrier convergence (compared to solve_with_gap) + crossover is off

@@ -109,6 +109,7 @@ nav:
       - SOLID principles: wiki/developer-guide/solid-principles.md
 
   - Reference:
+    - Architecture: reference/architecture.md
     - Config: reference/nexus_e/config.md
     - Interface:
       - ORM: reference/interface/tables.md

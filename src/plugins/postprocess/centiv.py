@@ -86,6 +86,7 @@ from .legacy import emissions as postprocess_emissions
 from .legacy import Generation as postprocess_generation
 from .legacy import power_flow_map as postprocess_power_flow_map
 from .legacy import revenue_profit as postprocess_revenue_profit
+from .legacy import roi as postprocess_roi
 from .legacy import Storage as postprocess_storage
 from .legacy import system_costs as postprocess_system_costs
 from .legacy import eu_postprocess as postprocess_eu
@@ -173,6 +174,15 @@ class CentivPostprocess():
             )
             logging.info("DONE")
             
+            # Optional: the ROI of new Swiss RES units is an extra output, so a failure here (e.g. a run
+            # without RES candidates or with an unexpected file layout) must not stop the rest of the postprocess.
+            logging.info("Executing ROI calculation")
+            try:
+                postprocess_roi.main()
+                logging.info("DONE")
+            except Exception:
+                logging.exception("ROI calculation failed, continuing without it")
+
             logging.info("Executing System Cost script")
             postprocess_system_costs.main(
                 database=self.__input_data_name,

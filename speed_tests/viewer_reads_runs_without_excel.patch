@@ -1,0 +1,123 @@
+diff --git a/src/core/runs_loader.py b/src/core/runs_loader.py
+index 634a522..d7c24c5 100644
+--- a/src/core/runs_loader.py
++++ b/src/core/runs_loader.py
+@@ -517,6 +517,11 @@ def _centiv_runs(config: dict, rtc: dict, yaml_path: Path, project_root: Path,
+         for label, gc in _year_configs(style.pop("years", None), base_label,
+                                        gen_config_id, key):
+             for src in sources:
++                if src != "euler" and not m.output_db:
++                    raise ValueError(
++                        f"runs_to_compare[{key!r}]: source {src!r} reads the output database, but the "
++                        f"manifest has no webviewer link for this run, so it was never uploaded. "
++                        f"Use source: euler.")
+                 run_label = f"{label} [{src}]" if len(sources) > 1 else label
+                 try:
+                     # Splat the style onto Run: the dataclass rejects unknown keys itself,
+diff --git a/src/manifest_parser.py b/src/manifest_parser.py
+index 99cc205..ec4c52e 100644
+--- a/src/manifest_parser.py
++++ b/src/manifest_parser.py
+@@ -55,7 +55,7 @@ def parse_manifest(path: str | Path) -> list[Run]:
+         results_match   = re.search(r"Results:\s+(\S+)",  block)
+         webviewer_match = re.search(r"Webviewer:\s+\S+/([^\s/]+)\s*$", block, re.MULTILINE)
+ 
+-        if not all([job_match, db_match, playlist_match, results_match, webviewer_match]):
++        if not all([job_match, db_match, playlist_match, results_match]):
+             continue
+ 
+         playlist = playlist_match.group(1)
+@@ -65,7 +65,8 @@ def parse_manifest(path: str | Path) -> list[Run]:
+             playlist   = playlist,
+             euler_name = f"{input_db}__{playlist}",
+             input_db   = input_db,
+-            output_db  = webviewer_match.group(1),
++            # "Webviewer: Not found": never uploaded, e.g. CentIv with export_excel = false
++            output_db  = webviewer_match.group(1) if webviewer_match else "",
+             euler_path = results_match.group(1),
+             job_id     = job_match.group(1),
+         ))
+diff --git a/src/sources/centiv/euler_adapter.py b/src/sources/centiv/euler_adapter.py
+index 145cd83..f65842b 100644
+--- a/src/sources/centiv/euler_adapter.py
++++ b/src/sources/centiv/euler_adapter.py
+@@ -2064,8 +2064,9 @@ class CentivEulerAdapter(SourceAdapter):
+         `Conv_methdac_el` from the INPUT database, which this adapter cannot reach.
+         A non-zero value raises rather than being dropped.
+         """
+-        path = self.resolve(run, f"CentIv_{run.year}/NewUnits_P2G2P.xlsx")
+-        df = pd.read_excel(path)
++        raw_id = f"CentIv_{run.year}/NewUnits_P2G2P.xlsx"
++        path = self.resolve(run, raw_id)
++        df = self._read(run, raw_id)
+         missing = {"Pmax", "Pmin", "Pmax_methdac"} - set(df.columns)
+         if missing:
+             raise ValueError(f"{path.name}: missing column(s) {sorted(missing)} "
+diff --git a/tests/test_euler_capacity.py b/tests/test_euler_capacity.py
+index b14ffc1..df4f697 100644
+--- a/tests/test_euler_capacity.py
++++ b/tests/test_euler_capacity.py
+@@ -94,6 +94,24 @@ def test_p2g2p_capacity_sums_with_the_fuelcell_row_it_does_not_replace_it(tmp_pa
+     assert row["P2G2P (Load)"] == pytest.approx(-0.45)   # the electrolyser
+ 
+ 
++def test_p2g2p_capacity_is_read_from_parquet_when_no_workbook_was_written(tmp_path):
++    """CentIv with export_excel = false writes NewUnits_P2G2P as parquet only."""
++    # Arrange
++    run = _run()
++    _agg(tmp_path, run, {"FuelCell": (725.0, 0.0)}, p2g2p=[(300.0, -450.0, 0.0)])
++    workbook = (tmp_path / "cache" / "euler" / run.euler_name
++                / f"CentIv_{run.year}" / "NewUnits_P2G2P.xlsx")
++    pd.read_excel(workbook).to_parquet(workbook.with_suffix(".parquet"))
++    workbook.unlink()
++
++    # Act
++    row = CentivEulerAdapter(tmp_path).materialize(run, CAPACITY_ANNUAL, "CH").iloc[0]
++
++    # Assert
++    assert row["P2G2P"] == pytest.approx(1.025)          # 725 + 300 MW
++    assert row["P2G2P (Load)"] == pytest.approx(-0.45)
++
++
+ def test_an_empty_p2g2p_sheet_contributes_nothing(tmp_path):
+     """Every reg4fuel run has this file and all four are empty (2026-08-04)."""
+     run = _run()
+diff --git a/tests/test_runs_loader.py b/tests/test_runs_loader.py
+index f0b8ae5..c47a829 100644
+--- a/tests/test_runs_loader.py
++++ b/tests/test_runs_loader.py
+@@ -59,3 +59,34 @@ def test_unknown_run_key_is_skipped_not_fatal(project):
+     yaml_path.write_text(content, encoding="utf-8")
+     sel = load_selection(project)
+     assert [r.playlist for r in sel.runs] == ["pl_a"]
++
++
++def _without_upload(project):
++    """The fixture project with the manifest entry of a run that was never uploaded."""
++    manifest = project / "fix.manifest"
++    text = manifest.read_text(encoding="utf-8")
++    manifest.write_text(text.replace("http://viewer.example/outdb_a", "Not found"), encoding="utf-8")
++
++
++def test_run_without_upload_is_readable_from_euler(project):
++    """CentIv with export_excel = false cannot be uploaded, yet its Euler files are complete."""
++    # Arrange
++    _without_upload(project)
++    yaml_path = project / "plots.yaml"
++    yaml_path.write_text(yaml_path.read_text(encoding="utf-8") + "source: euler\n", encoding="utf-8")
++
++    # Act
++    runs = load_selection(project).runs
++
++    # Assert
++    assert [run.playlist for run in runs] == ["pl_a"]
++
++
++def test_run_without_upload_is_refused_for_the_database_source(project):
++    """The fixture leaves `source` at its default, the output database."""
++    # Arrange
++    _without_upload(project)
++
++    # Act & Assert
++    with pytest.raises(ValueError, match="never uploaded"):
++        load_selection(project)

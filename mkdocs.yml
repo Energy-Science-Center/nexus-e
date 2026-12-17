@@ -116,12 +116,17 @@ nav:
       - Scenario: reference/interface/scenario.md
       - Plugin: reference/interface/plugin.md
     - Plugins:
-      - upload_scenario: reference/plugins/upload_scenario.md
-      - copy_database: reference/plugins/copy_database.md
-      - upload_res_data: reference/plugins/upload_res_data.md
-      - update_inv_costs: reference/plugins/update_inv_costs.md
       - centiv: reference/plugins/centiv.md
-      - update_investments: reference/plugins/update_investments.md
-      - postprocess: reference/plugins/postprocess.md
+      - copy_database: reference/plugins/copy_database.md
       - delete_database_copies: reference/plugins/delete_database_copies.md
+      - export_results: reference/plugins/export_results.md
+      - postprocess: reference/plugins/postprocess.md
+      - pv_climatedata_processor: reference/plugins/pv_climatedata_processor.md
+      - pv_data_nc_to_csv_converter: reference/plugins/pv_data_nc_to_csv_converter.md
+      - template: reference/plugins/template.md
+      - update_inv_costs: reference/plugins/update_inv_costs.md
+      - update_investments: reference/plugins/update_investments.md
+      - upload_res_data: reference/plugins/upload_res_data.md
+      - upload_scenario: reference/plugins/upload_scenario.md
+      - wind_processing: reference/plugins/wind_processing.md
 

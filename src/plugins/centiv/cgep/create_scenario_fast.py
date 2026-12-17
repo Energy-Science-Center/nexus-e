@@ -1,4 +1,5 @@
 import argparse
+from collections.abc import Iterable, Mapping
 import copy
 from dataclasses import dataclass, asdict, field
 import dataclasses
@@ -294,6 +295,18 @@ class Config():
 
     hydro_reserve_min_unit_GWh: float | None = None
     """Only Swiss dam and non-daily pumped units with Emax >= this take part; required when force_hydro_reserve is True."""
+
+
+def _per_unit_by_hour(
+    power_MW: Mapping[int, Mapping[int, float]], bus_ids: Iterable[int], n_hours: int, baseMVA: float,
+) -> dict[int, dict[int, float]]:
+    """Return {bus: {hour: power per unit}}; a bus without a profile has no such load, so it gets zeros."""
+    no_load = dict.fromkeys(range(n_hours), 0)
+    by_bus = {}
+    for bus_id in bus_ids:
+        profile = power_MW.get(bus_id, no_load)
+        by_bus[bus_id] = {hour: profile[hour] / baseMVA for hour in range(n_hours)}
+    return by_bus
 
 
 class DataImport(object):
@@ -2704,12 +2717,12 @@ class DataImport(object):
             #set flexibility constraints
             DCPF.set_flexibility(max_shift_hourly={k:dsm_pshift_hourly.get(k, 0)/baseMVA for k in self.bus_id},
                 max_shift_daily={k:dsm_eshift_daily.get(k, 0)/baseMVA for k in self.bus_id},
-                max_up_shift_hourly_emob={k:{t:emob_pupshift_hourly.get(k,{t:0 for t in range(int(self.timeperiods))})[t]/baseMVA for t in range(int(self.timeperiods))} for k in self.bus_id},
-                max_down_shift_hourly_emob={k:{t:emob_pdownshift_hourly.get(k, {t: 0 for t in range(int(self.timeperiods))})[t]/baseMVA for t in range(int(self.timeperiods))} for k in self.bus_id},
+                max_up_shift_hourly_emob=_per_unit_by_hour(emob_pupshift_hourly, self.bus_id, int(self.timeperiods), baseMVA),
+                max_down_shift_hourly_emob=_per_unit_by_hour(emob_pdownshift_hourly, self.bus_id, int(self.timeperiods), baseMVA),
                 max_shift_daily_emob={k:{t:emob_eshift_daily.get(k,{t: 0 for t in range(int(self.timeperiods//24))})[t]/baseMVA for t in range(int(self.timeperiods//24))} for k in self.bus_id},
                 emob_demand={k:self.adjusted_emobilityload.get(k,{t: 0 for t in range(int(self.timeperiods))}) for k in self.bus_id},
-                max_up_shift_hourly_heatpump={k:{t:heatpump_ecumulmax_hourly.get(k, {t: 0 for t in range(int(self.timeperiods))})[t]/baseMVA for t in range(int(self.timeperiods))} for k in self.bus_id},
-                max_down_shift_hourly_heatpump={k:{t:heatpump_ecumulmin_hourly.get(k, {t: 0 for t in range(int(self.timeperiods))})[t]/baseMVA for t in range(int(self.timeperiods))} for k in self.bus_id},
+                max_up_shift_hourly_heatpump=_per_unit_by_hour(heatpump_ecumulmax_hourly, self.bus_id, int(self.timeperiods), baseMVA),
+                max_down_shift_hourly_heatpump=_per_unit_by_hour(heatpump_ecumulmin_hourly, self.bus_id, int(self.timeperiods), baseMVA),
                 max_p_hourly_heatpump = {k:heatpump_pmax_hourly.get(k, 0)/baseMVA for k in self.bus_id},
                 heatpump_demand={k:self.adjusted_heatpumpload.get(k, {t: 0 for t in range(int(self.timeperiods))}) for k in self.bus_id},
                 baseMVA=baseMVA,
@@ -2886,12 +2899,12 @@ class DataImport(object):
             # added the differentiation between up and down flexibility
             DCPF.set_flexibility(max_shift_hourly={k:dsm_pshift_hourly.get(k, 0)/baseMVA for k in self.bus_id},
                         max_shift_daily={k:dsm_eshift_daily.get(k, 0)/baseMVA for k in self.bus_id},
-                        max_up_shift_hourly_emob={k:{t:emob_pupshift_hourly.get(k, {t: 0 for t in range(int(self.timeperiods))})[t]/baseMVA for t in range(int(self.timeperiods))} for k in self.bus_id},
-                        max_down_shift_hourly_emob={k:{t:emob_pdownshift_hourly.get(k, {t: 0 for t in range(int(self.timeperiods))})[t]/baseMVA for t in range(int(self.timeperiods))} for k in self.bus_id},
+                        max_up_shift_hourly_emob=_per_unit_by_hour(emob_pupshift_hourly, self.bus_id, int(self.timeperiods), baseMVA),
+                        max_down_shift_hourly_emob=_per_unit_by_hour(emob_pdownshift_hourly, self.bus_id, int(self.timeperiods), baseMVA),
                         max_shift_daily_emob={k:{t:emob_eshift_daily.get(k, {t: 0 for t in range(int(self.timeperiods//24))})[t]/baseMVA for t in range(int(self.timeperiods//24))} for k in self.bus_id},
                         emob_demand={k:self.adjusted_emobilityload.get(k, {t: 0 for t in range(int(self.timeperiods))}) for k in self.bus_id},
-                        max_up_shift_hourly_heatpump={k:{t:heatpump_ecumulmax_hourly.get(k, {t: 0 for t in range(int(self.timeperiods))})[t]/baseMVA for t in range(int(self.timeperiods))} for k in self.bus_id},
-                        max_down_shift_hourly_heatpump={k:{t:heatpump_ecumulmin_hourly.get(k, {t: 0 for t in range(int(self.timeperiods))})[t]/baseMVA for t in range(int(self.timeperiods))} for k in self.bus_id},
+                        max_up_shift_hourly_heatpump=_per_unit_by_hour(heatpump_ecumulmax_hourly, self.bus_id, int(self.timeperiods), baseMVA),
+                        max_down_shift_hourly_heatpump=_per_unit_by_hour(heatpump_ecumulmin_hourly, self.bus_id, int(self.timeperiods), baseMVA),
                         max_p_hourly_heatpump={k:heatpump_pmax_hourly.get(k, 0)/baseMVA for k in self.bus_id},
                         heatpump_demand={k:self.adjusted_heatpumpload.get(k, {t: 0 for t in range(int(self.timeperiods))}) for k in self.bus_id},
                         baseMVA=baseMVA,

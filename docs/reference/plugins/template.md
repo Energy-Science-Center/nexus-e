@@ -1,0 +1,1 @@
+::: src.plugins.template.nexus_e_plugin

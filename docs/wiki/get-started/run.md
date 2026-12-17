@@ -15,7 +15,7 @@ uv sync --extra matlab
 Then, you will need to create the default config file by running the following command:
 
 ```bash
-nexus-e --setup
+nexus-e setup
 ```
 
 You will be prompted to configure a connection to a MySQL server.
@@ -29,5 +29,5 @@ This python workflow relies on the correct use of the [config file](configure.md
 Open a terminal in nexus-e-framework folder and run the following command:
 
 ```bash
-nexus-e --run
+nexus-e run
 ```

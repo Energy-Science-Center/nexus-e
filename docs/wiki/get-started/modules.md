@@ -1,6 +1,6 @@
 !!! warning
 
-    This page is deprecated and will be replaced by an automatically produced reference guide.
+    This page is deprecated, check the [plugins reference](../../reference/plugins/upload_scenario.md) instead.
 
 The available modules that can be added to a Nexus-e modules playlist file.
 

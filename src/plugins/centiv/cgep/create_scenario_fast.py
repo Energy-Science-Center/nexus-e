@@ -4,6 +4,7 @@ import copy
 from dataclasses import dataclass, asdict, field
 import dataclasses
 import datetime
+import gc
 import glob
 import json
 import logging
@@ -50,9 +51,10 @@ from .hydro_cascade_setup import (
 from .reserves import Reserves
 from .save_results import SaveResults
 from .save_results import saveVarParDuals, saveSelectedStats, saveMappingFiles, saveFleetCapacityDuals, saveMinLocalGenDuals
-from .system_state import SystemState
+from .system_state import DEFAULT_SOLVER_OPTIONS, SystemState
 
 from . import fleet_capacity
+from . import matrix_handover
 from . import min_local_gen
 from . import fuel_price_override
 from .hydro_october_level import FIRST_HOUR_OF_OCTOBER, check_october_level_fraction, find_first_october_period
@@ -258,6 +260,15 @@ class Config():
     solver_options: dict[str, float | int | str] = field(default_factory=dict)
     """Gurobi parameters for the main solve that replace entries of
     system_state.DEFAULT_SOLVER_OPTIONS, e.g. {"BarConvTol": 1e-8, "NumericFocus": 3}"""
+
+    matrix_handover: bool = False
+    """Hand the model to Gurobi as one sparse matrix instead of row by row through Pyomo (speed test)"""
+
+    pause_garbage_collection: bool = False
+    """Switch Python's garbage collector off from the model build to the end of the solve (speed test)"""
+
+    solver_test_folder: str = ""
+    """Speed test: write the model to this folder and stop before the solve. Empty: solve as usual."""
 
     resolve_solver_options: dict[str, float | int | str] = field(default_factory=dict)
     """Gurobi parameters for the LP re-solve that replace entries of
@@ -2232,6 +2243,8 @@ class DataImport(object):
         baseMVA = list({k:self.network_info[k]['baseMVA'] for k in range(len(self.network_info))}.values())[0]
 
         #12.Set up the cost optimization (here we have all constraints related to operation of the different generator types)
+        if config.pause_garbage_collection:
+            gc.disable()
         opt = SystemState(num_generators = len(self.generators), num_snaphots = self.timeperiods)
         print('-----Number of Generators------------------------')
         print(len(self.generators))
@@ -3312,8 +3325,17 @@ class DataImport(object):
         else:
         """
 
+        logging.info("build sections in minutes: %s", duration_log_dict)
+        if config.solver_test_folder:
+            matrix_handover.export(matrix_handover.build(opt.model), Path(config.solver_test_folder))
+            raise SystemExit(0)
         print("Solving the model...")
-        opt.solve_linear(threads=config.threads, options=config.solver_options)
+        if config.matrix_handover:
+            matrix_handover.solve(
+                opt.model, {"Threads": config.threads, **DEFAULT_SOLVER_OPTIONS, **config.solver_options})
+        else:
+            opt.solve_linear(threads=config.threads, options=config.solver_options)
+        gc.enable()
         print('-------------------------------------------------')
 
         if hydrocasc is not None and not config.disable_reserves:

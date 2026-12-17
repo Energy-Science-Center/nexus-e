@@ -1,7 +1,7 @@
 ## Config file
 The config.toml file is the interface for the users to configure their simulations.
 
-Here is the default configuration at the time of writing:
+Here is the default configuration:
 
 ```toml
 [logging]

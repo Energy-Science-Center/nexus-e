@@ -286,7 +286,7 @@ cd "$SCRATCH_DIR/nexus-e-framework" || exit 1
 CONFIG="config.toml"
 if [[ ! -f "$CONFIG" ]]; then
   echo "ERROR: config.toml not found" >&2
-  echo "Create one by running: uv run nexus-e --setup" >&2
+  echo "Create one by running: uv run nexus-e setup" >&2
   exit 3
 fi
 

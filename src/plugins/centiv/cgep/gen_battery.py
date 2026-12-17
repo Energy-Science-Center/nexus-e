@@ -2,6 +2,15 @@ from __future__ import division
 from pyomo.environ import *  # @UnusedWildImport
 
 import numpy as np
+from pyomo.core.expr.numvalue import NumericValue
+
+
+def between(lower: float, body: NumericValue, upper: float) -> tuple:
+    """Return the Pyomo row lower <= body <= upper, or body == lower when both limits are equal.
+
+    A chained inequality gives the same row, but Pyomo 5.6.1 then reads the call stack for every row."""
+    return (lower, body) if lower == upper else (lower, body, upper)
+
 
 class BatteryStoragesExisting:
     def __init__(self, state, gens):
@@ -65,7 +74,7 @@ class BatteryStoragesExisting:
         self.model.MinMaxEnergyStoredBattCon = Constraint(
             GENS,
             self.model.TimePeriods,
-            rule=lambda m,g,t: m.MinEnergyCapacityBatt[g] * tpResolution <= m.BattSoC[g,t] and m.BattSoC[g,t] <= m.MaxEnergyCapacityBatt[g] * tpResolution)
+            rule=lambda m,g,t: between(m.MinEnergyCapacityBatt[g] * tpResolution, m.BattSoC[g,t], m.MaxEnergyCapacityBatt[g] * tpResolution))
         self.model.SoCBattCon = Constraint(
             GENS, 
             self.model.TimePeriods,
@@ -202,7 +211,7 @@ class BatteryStoragesExisting:
         self.model.MinMaxEnergyStoredDSMCon = Constraint(
             GENS,
             self.model.TimePeriods,
-            rule=lambda m,g,t: m.MinEnergyCapacityDSM[g] * tpResolution <= m.BattSoC[g,t] and m.BattSoC[g,t] <= m.MaxEnergyCapacityDSM[g] * tpResolution)
+            rule=lambda m,g,t: between(m.MinEnergyCapacityDSM[g] * tpResolution, m.BattSoC[g,t], m.MaxEnergyCapacityDSM[g] * tpResolution))
         self.model.SoCDSMCon = Constraint(
             GENS, 
             self.model.TimePeriods,

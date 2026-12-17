@@ -4,6 +4,14 @@ from pyomo.environ import *  # @UnusedWildImport
 import numpy as np
 from pyomo.core.expr.numvalue import NumericValue
 
+
+def between(lower: float, body: NumericValue, upper: float) -> tuple:
+    """Return the Pyomo row lower <= body <= upper, or body == lower when both limits are equal.
+
+    A chained inequality gives the same row, but Pyomo 5.6.1 then reads the call stack for every row."""
+    return (lower, body) if lower == upper else (lower, body, upper)
+
+
 class HydroGenerators:
     def __init__(self, state, gens, first_october_period: int | None = None):
         """first_october_period: model period that opens 1 October. When set, dams and
@@ -91,7 +99,7 @@ class HydroGenerators:
         self.model.MinMaxEnergyStoredHydroDamCon = Constraint(
             GENS,
             self.model.TimePeriods,
-            rule=lambda m,g,t: m.MinEnergyCapacityHydroDam[g] <= m.SoC[g,t] and m.SoC[g,t] <= m.MaxEnergyCapacityHydroDam[g])
+            rule=lambda m,g,t: between(m.MinEnergyCapacityHydroDam[g], m.SoC[g,t], m.MaxEnergyCapacityHydroDam[g]))
         self.model.SoCHydroDamCon = Constraint(
             GENS, 
             self.model.TimePeriods,
@@ -157,7 +165,7 @@ class HydroGenerators:
         self.model.MinMaxEnergyStoredHydroCon = Constraint(
             GENS,
             self.model.TimePeriods,
-            rule=lambda m,g,t: m.MinEnergyCapacityHydro[g] <= m.SoC[g,t] and m.SoC[g,t] <= m.MaxEnergyCapacityHydro[g])
+            rule=lambda m,g,t: between(m.MinEnergyCapacityHydro[g], m.SoC[g,t], m.MaxEnergyCapacityHydro[g]))
         self.model.SoCHydroCon1 = Constraint(
             GENS, 
             self.model.TimePeriods,
@@ -222,7 +230,7 @@ class HydroGenerators:
         self.model.MinMaxEnergyStoredHydroDayCon = Constraint(
             GENS,
             self.model.TimePeriods,
-            rule=lambda m,g,t: m.MinEnergyCapacityHydroDay[g] * tpResolution <= m.SoC[g,t] and m.SoC[g,t] <= m.MaxEnergyCapacityHydroDay[g] * tpResolution)
+            rule=lambda m,g,t: between(m.MinEnergyCapacityHydroDay[g] * tpResolution, m.SoC[g,t], m.MaxEnergyCapacityHydroDay[g] * tpResolution))
         self.model.SoCHydroDayCon1 = Constraint(
             GENS, 
             self.model.TimePeriods,
@@ -290,7 +298,7 @@ class HydroGenerators:
         self.model.RDownTurbineLimitDam = Constraint(
             GENS,
             self.model.TimePeriods,
-            rule=lambda m,g,t: 0 <= m.PowerGenerated[g,t] - (m.ActualDownFRReserveDam[g,t] + m.ActualDownRRReserveDam[g,t]) <= m.MaxPowerTurbineHydroDam[g])
+            rule=lambda m,g,t: between(0, m.PowerGenerated[g,t] - (m.ActualDownFRReserveDam[g,t] + m.ActualDownRRReserveDam[g,t]), m.MaxPowerTurbineHydroDam[g]))
         self.model.RDownTurbineLimitDam2 = Constraint(
             GENS,
             self.model.TimePeriods,

@@ -25,8 +25,27 @@ extension cannot tell the two apart."""
 
 
 class SaveResults:
-    def __init__(self, results_folder: str):
+    def __init__(self, results_folder: str, export_excel: bool = True):
         self.__results_folder = results_folder
+        self.__export_excel = export_excel
+
+    def saveExcelOrParquet(self, frame: pd.DataFrame, filename_stem: str, sheet_name: str = "Sheet1") -> None:
+        """Write a table that CentIv writes in one file only: as <stem>.xlsx, or, when
+        export_excel is False, as <stem>.parquet with the index as column 0. A repeated
+        column name gets the ending pd.read_excel gives it: 0, 0.1, 0.2."""
+        if self.__export_excel:
+            with pd.ExcelWriter(os.path.join(self.__results_folder, f"{filename_stem}.xlsx"),
+                                engine="xlsxwriter") as writer:
+                frame.to_excel(writer, sheet_name=sheet_name)
+            return
+        frame_with_index = frame.reset_index()
+        # parquet column names are strings; CentIv heads nodal and branch columns with integer ids
+        names = pd.Series([str(column) for column in frame_with_index.columns])
+        repeats = names.groupby(names).cumcount()
+        frame_with_index.columns = names.where(repeats == 0, names + "." + repeats.astype(str))
+        frame_with_index.to_parquet(os.path.join(self.__results_folder, f"{filename_stem}.parquet"),
+                                    index=False, compression="zstd")
+
     def saveLoadGenerationTimeseriesNames_Excel(self, ts, filename, sheet_name, row1, row2):
         df = pd.DataFrame(ts)
         df_row1 = pd.DataFrame(row1)
@@ -99,54 +118,18 @@ class SaveResults:
             header=True
         )  
         
-    def savePriceTimeseries(self, ts, filename, column = None, sheet_name = None):
-        if column and sheet_name:
-            df = pd.DataFrame(ts, columns = [column])
-            writer = pd.ExcelWriter(
-                os.path.join(
-                    self.__results_folder,
-                    filename
-                ),
-                engine='xlsxwriter'
-            )
-            df.to_excel(writer, sheet_name=sheet_name)
-            writer.close()
-        else:
-            df = pd.DataFrame(ts)
-            writer = pd.ExcelWriter(
-                os.path.join(
-                    self.__results_folder,
-                    filename
-                ),
-                engine='xlsxwriter'
-            )
-            df.to_excel(writer, sheet_name='CHF_per_MWh')
-            writer.close()    
+    def savePriceTimeseries(self, ts, filename):
+        df = pd.DataFrame(ts)
+        writer = pd.ExcelWriter(
+            os.path.join(
+                self.__results_folder,
+                filename
+            ),
+            engine='xlsxwriter'
+        )
+        df.to_excel(writer, sheet_name='CHF_per_MWh')
+        writer.close()
             
-    def saveScalars_Excel(self, ts, filename, column, sheet_name):
-        df = pd.DataFrame(ts, columns = [column])
-        writer = pd.ExcelWriter(
-            os.path.join(
-                self.__results_folder,
-                filename
-            ),
-            engine='xlsxwriter'
-        )
-        df.to_excel(writer, sheet_name=sheet_name)
-        writer.close()  
-    
-    def saveExportsImports_Excel(self, ts, filename, column, sheet_name):
-        df = pd.DataFrame(ts, columns=column)
-        writer = pd.ExcelWriter(
-            os.path.join(
-                self.__results_folder,
-                filename
-            ),
-            engine='xlsxwriter'
-        )
-        df.to_excel(writer, sheet_name=sheet_name)
-        writer.close()  
-        
     def saveExportsImportsMultiple_Excel(self, df_list, sheet_list, file_name):
         writer = pd.ExcelWriter(
             os.path.join(

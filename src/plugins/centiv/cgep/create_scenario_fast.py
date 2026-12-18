@@ -3121,8 +3121,10 @@ class DataImport(object):
         if config.solver_test_folder:
             matrix_handover.export(matrix_handover.build(opt.model), Path(config.solver_test_folder))
             raise SystemExit(0)
+        # Gurobi's figures of the last solve through the hand-over, for selected_stats.csv
+        handover_report: matrix_handover.SolveReport | None = None
         if config.matrix_handover:
-            matrix_handover.solve(
+            handover_report = matrix_handover.solve(
                 opt.model, {"Threads": config.threads, **DEFAULT_SOLVER_OPTIONS, **config.solver_options},
                 rescale=config.rescale_matrix)
         else:
@@ -3896,7 +3898,7 @@ class DataImport(object):
                         baseMVA))
             opt.activate_obj2()
             if config.matrix_handover:
-                matrix_handover.solve(
+                handover_report = matrix_handover.solve(
                     opt.model,
                     {"Threads": config.threads, **DEFAULT_RESOLVE_SOLVER_OPTIONS, **config.resolve_solver_options},
                     rescale=config.rescale_matrix)
@@ -5053,6 +5055,7 @@ class DataImport(object):
                 'export_raw_model_details': config.export_raw_model_details,
                 'export_parquet': config.export_parquet,
             },
+            handover_report=handover_report,
         )
 
 class CentIvModule:

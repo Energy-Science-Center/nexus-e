@@ -5,9 +5,11 @@ import pandas as pd
 import pyarrow as pa
 import pyarrow.parquet as pq
 import pyomo.environ as pyo
+from pyomo.opt import SolverStatus, TerminationCondition
 import logging
 
 from . import fleet_capacity
+from . import matrix_handover
 from . import min_local_gen
 
 LABELLED_SUFFIX = "_labelled"
@@ -592,7 +594,8 @@ def _createReverseMapping(mapping_df, id_col, value_col):
     return result_df
 
 def saveSelectedStats(opt, duration_log_dict: dict[str, float], results_folder: str,
-                      run_settings: dict[str, str | int | bool]) -> None:
+                      run_settings: dict[str, str | int | bool],
+                      handover_report: matrix_handover.SolveReport | None) -> None:
     """
     Save selected statistics of the model, the run's own settings, and the duration log.
 
@@ -612,16 +615,33 @@ def saveSelectedStats(opt, duration_log_dict: dict[str, float], results_folder: 
         The folder where the CSV files will be saved.
     run_settings : dict
         The run's own configuration - at minimum which stage wrote this folder.
+    handover_report : matrix_handover.SolveReport or None
+        Gurobi's figures of the last solve when it went through the matrix hand-over;
+        None when it went through Pyomo, whose results are in opt.results.
     """
     model = opt.model
     results = opt.results
+    if handover_report is not None:
+        # matrix_handover.solve raises unless Gurobi ends optimal
+        solve_stats = {
+            "Termination_Condition": str(TerminationCondition.optimal),
+            "Solver_Status": str(SolverStatus.ok),
+            "Objective_Value": handover_report.objective,
+            "solve_time": handover_report.runtime_s,
+            "barrier_iterations": handover_report.barrier_iterations,
+        }
+    else:
+        solve_stats = {
+            "Termination_Condition": str(results.solver.termination_condition) if results else None,
+            "Solver_Status": str(results.solver.status) if results else None,
+            "Objective_Value": pyo.value(model.obj) if hasattr(model, 'obj') else None,
+            "solve_time": results.solver.wallclock_time if results else None,
+            "barrier_iterations": None,  # Pyomo's results hold no iteration count
+        }
 
     selected_stats = dict(run_settings)
+    selected_stats.update(solve_stats)
     selected_stats.update({
-        "Termination_Condition": str(results.solver.termination_condition) if results else None,
-        "Solver_Status": str(results.solver.status) if results else None,
-        "Objective_Value": pyo.value(model.obj) if hasattr(model, 'obj') else None,
-        "solve_time": getattr(results.solver, 'time', None) if results else None,
         "NO_Variables": len([v for v in model.component_data_objects(pyo.Var)]),
         "NO_Constraints": len([c for c in model.component_data_objects(pyo.Constraint)]),
     })

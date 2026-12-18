@@ -141,7 +141,8 @@ def solve(model: ConcreteModel, solver_options: Mapping[str, float | int | str],
 def load_solution(handover: Handover, model: ConcreteModel) -> None:
     """Write the values of every used variable and the dual of every constraint into `model`.
 
-    A variable without a coefficient keeps no value, as with gurobi_direct."""
+    As with gurobi_direct, a variable without a coefficient is left as it was, and the duals of an
+    earlier solve are cleared first: a row switched off since then has no dual."""
     started = time.perf_counter()
     n_variables = len(handover.variables)
     has_coefficient = np.diff(handover.matrix.tocsc().indptr)[:n_variables] > 0
@@ -155,6 +156,7 @@ def load_solution(handover: Handover, model: ConcreteModel) -> None:
         if is_used:
             variable.value = solved_value
             variable.stale = False
+    model.dual.clear_all_values()
     for constraint, dual in zip(handover.constraints, duals):
         model.dual[constraint] = dual
     logger.info("solution loaded in %.0f s", time.perf_counter() - started)

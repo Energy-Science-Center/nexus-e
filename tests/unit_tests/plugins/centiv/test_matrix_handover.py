@@ -1,5 +1,3 @@
-import gurobipy
-
 import numpy as np
 import pytest
 import scipy.sparse
@@ -157,17 +155,6 @@ class TestMatrixHandover:
         # Act / Assert
         with pytest.raises(matrix_handover.HandoverError, match="IsBuilt"):
             matrix_handover.build(model)
-
-    def test_export_writes_the_same_model(self, tmp_path) -> None:
-        # Arrange
-        handover = matrix_handover.build(storage_model())
-
-        # Act
-        matrix_handover.export(handover, tmp_path / "model")
-
-        # Assert
-        exported = gurobipy.read(str(tmp_path / "model" / "model.mps"))
-        assert exported.Fingerprint == handover.gurobi_model.Fingerprint
 
     def test_rescaled_solve_loads_the_duals_and_cost_of_the_unscaled_solve(self) -> None:
         # Arrange: the duals of this model are unique, its values are not

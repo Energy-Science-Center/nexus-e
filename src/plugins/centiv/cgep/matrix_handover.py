@@ -14,11 +14,9 @@ import time
 from array import array
 from collections.abc import Mapping
 from dataclasses import dataclass
-from pathlib import Path
 
 import gurobipy
 import numpy as np
-import pandas as pd
 import scipy.sparse
 from pyomo.environ import ConcreteModel, Constraint, Objective, Var, minimize, value
 from pyomo.repn import generate_standard_repn
@@ -176,21 +174,6 @@ def load_solution(handover: Handover, model: ConcreteModel) -> None:
     logger.info("solution loaded in %.0f s", time.perf_counter() - started)
 
 
-def export(handover: Handover, folder: Path) -> None:
-    """Write the model as `model.mps`, with `rows.csv` and `columns.csv`: one line per Pyomo
-    block with its first index, its size and its number ranges."""
-    folder.mkdir(parents=True, exist_ok=True)
-    started = time.perf_counter()
-    _row_blocks(handover).to_csv(folder / "rows.csv", index=False)
-    _column_blocks(handover).to_csv(folder / "columns.csv", index=False)
-    logger.info("block tables written in %.0f s", time.perf_counter() - started)
-    started = time.perf_counter()
-    handover.gurobi_model.write(str(folder / "model.mps"))
-    fingerprint = f"0x{handover.gurobi_model.Fingerprint & 0xFFFFFFFF:08x}"
-    (folder / "fingerprint.txt").write_text(fingerprint)
-    logger.info("model.mps written in %.0f s; fingerprint %s", time.perf_counter() - started, fingerprint)
-
-
 @dataclass
 class _Rows:
     coefficients: array
@@ -301,61 +284,3 @@ def _median_exponent(numbers: np.ndarray) -> float:
     """Return the median log2 magnitude of the nonzero numbers; 0, i.e. no shift, when there are none."""
     nonzero = numbers[numbers != 0]
     return float(np.median(np.log2(np.abs(nonzero)))) if nonzero.size else 0.0
-
-
-def _block_starts(components: list) -> list[tuple[str, int, int]]:
-    """Return (block name, first index, size) of each run of components with the same parent."""
-    blocks: list[tuple[str, int, int]] = []
-    first, parent = 0, None
-    for position, component in enumerate(components):
-        if component.parent_component() is not parent:
-            if parent is not None:
-                blocks.append((parent.name, first, position - first))
-            first, parent = position, component.parent_component()
-    if parent is not None:
-        blocks.append((parent.name, first, len(components) - first))
-    return blocks
-
-
-def _magnitudes(numbers: np.ndarray) -> tuple[float, float]:
-    """Return the smallest and largest nonzero finite magnitude, NaN when there is none."""
-    sizes = np.abs(numbers[np.isfinite(numbers) & (numbers != 0)])
-    return (float(sizes.min()), float(sizes.max())) if sizes.size else (math.nan, math.nan)
-
-
-def _row_blocks(handover: Handover) -> pd.DataFrame:
-    right_hand_sides = np.array(handover.gurobi_model.getAttr("RHS"))
-    n_variables = len(handover.variables)
-    starts, coefficients = handover.matrix.indptr, handover.matrix.data
-    slack_entries_before = np.concatenate([[0], np.cumsum(handover.matrix.indices >= n_variables)])
-    table = []
-    for name, first, size in _block_starts(handover.constraints):
-        slack_entries = np.diff(slack_entries_before[starts[first:first + size + 1]])
-        nonzeros_per_row = np.diff(starts[first:first + size + 1]) - slack_entries
-        block_rhs = right_hand_sides[first:first + size]
-        coefficient_range = _magnitudes(coefficients[starts[first]:starts[first + size]])
-        rhs_range = _magnitudes(block_rhs)
-        table.append({"block": name, "first_row": first, "rows": size, "nonzeros": int(nonzeros_per_row.sum()),
-                      "empty_rows": int((nonzeros_per_row == 0).sum()),
-                      "single_column_rows": int((nonzeros_per_row == 1).sum()),
-                      "two_sided_rows": int(slack_entries.sum()),
-                      "zero_rhs_rows": int((block_rhs == 0).sum()),
-                      "coefficient_min": coefficient_range[0], "coefficient_max": coefficient_range[1],
-                      "rhs_min": rhs_range[0], "rhs_max": rhs_range[1]})
-    return pd.DataFrame(table)
-
-
-def _column_blocks(handover: Handover) -> pd.DataFrame:
-    objective = np.array(handover.gurobi_model.getAttr("Obj"))
-    upper_bounds = np.array(handover.gurobi_model.getAttr("UB"))
-    upper_bounds[upper_bounds >= gurobipy.GRB.INFINITY] = np.inf
-    entries_per_column = np.diff(handover.matrix.tocsc().indptr)
-    table = []
-    for name, first, size in _block_starts(handover.variables):
-        span = slice(first, first + size)
-        objective_range, bound_range = _magnitudes(objective[span]), _magnitudes(upper_bounds[span])
-        table.append({"block": name, "first_column": first, "columns": size,
-                      "unused_columns": int(((entries_per_column[span] == 0) & (objective[span] == 0)).sum()),
-                      "objective_min": objective_range[0], "objective_max": objective_range[1],
-                      "upper_bound_min": bound_range[0], "upper_bound_max": bound_range[1]})
-    return pd.DataFrame(table)

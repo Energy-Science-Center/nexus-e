@@ -284,9 +284,6 @@ class Config():
     """Switch Python's garbage collector off from the model build to the end of the main solve, and
     again from fixing the investments to the end of the market re-solve (speed test)"""
 
-    solver_test_folder: str = ""
-    """Speed test: write the model to this folder and stop before the solve. Empty: solve as usual."""
-
     resolve_solver_options: dict[str, float | int | str] = field(default_factory=dict)
     """Gurobi parameters for the LP re-solve that replace entries of
     system_state.DEFAULT_RESOLVE_SOLVER_OPTIONS"""
@@ -3350,9 +3347,6 @@ class DataImport(object):
         """
 
         logging.info("build sections in minutes: %s", duration_log_dict)
-        if config.solver_test_folder:
-            matrix_handover.export(matrix_handover.build(opt.model), Path(config.solver_test_folder))
-            raise SystemExit(0)
         print("Solving the model...")
         # Gurobi's figures of the last solve through the hand-over, for selected_stats.csv
         handover_report: matrix_handover.SolveReport | None = None

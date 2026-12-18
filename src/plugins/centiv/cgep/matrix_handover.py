@@ -47,6 +47,16 @@ class Scaling:
     objective: float
 
 
+@dataclass(frozen=True)
+class SolveReport:
+    """Gurobi's figures for an optimal solve, for selected_stats.csv. The objective is in the model's
+    own units, also when the matrix was rescaled."""
+
+    runtime_s: float
+    barrier_iterations: int
+    objective: float
+
+
 @dataclass
 class Handover:
     """The Gurobi model with the Pyomo objects behind its columns and rows, in order.
@@ -127,15 +137,19 @@ def find_scaling(matrix: scipy.sparse.csr_matrix, right_hand_sides: np.ndarray, 
     return scaling
 
 
-def solve(model: ConcreteModel, solver_options: Mapping[str, float | int | str], rescale: bool = False) -> None:
-    """Solve `model` and store its values and its `dual` suffix; raise unless it is optimal."""
+def solve(model: ConcreteModel, solver_options: Mapping[str, float | int | str], rescale: bool = False) -> SolveReport:
+    """Solve `model`, store its values and its `dual` suffix, and return Gurobi's figures; raise unless
+    it is optimal."""
     handover = build(model, rescale)
+    gurobi_model = handover.gurobi_model
     for name, setting in solver_options.items():
-        handover.gurobi_model.setParam(name, setting)
-    handover.gurobi_model.optimize()
-    if handover.gurobi_model.Status != gurobipy.GRB.OPTIMAL:
-        raise SolveNotOptimalError(f"Gurobi ended with status {handover.gurobi_model.Status}")
+        gurobi_model.setParam(name, setting)
+    gurobi_model.optimize()
+    if gurobi_model.Status != gurobipy.GRB.OPTIMAL:
+        raise SolveNotOptimalError(f"Gurobi ended with status {gurobi_model.Status}")
     load_solution(handover, model)
+    cost_factor = 1.0 if handover.scaling is None else handover.scaling.objective
+    return SolveReport(gurobi_model.Runtime, gurobi_model.BarIterCount, gurobi_model.ObjVal / cost_factor)
 
 
 def load_solution(handover: Handover, model: ConcreteModel) -> None:

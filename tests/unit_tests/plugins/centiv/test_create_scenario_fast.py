@@ -4,36 +4,88 @@ from unittest.mock import Mock
 
 import pytest
 
-# Package import: create_scenario_fast uses relative imports.
-from src.plugins.centiv.cgep.create_scenario_fast import CentIvModule, Config, ConventionalHydroOnlyError
-from src.plugins.centiv.cgep.matrix_handover import SolverSettingsError
-from src.plugins.centiv.cgep.save_results import ExportSettingsError
+from plugins.centiv.cgep.create_scenario_fast import CentIvModule, Config
+from plugins.centiv.cgep.hydro_october_level import InvalidOctoberLevelFraction, OctoberLevelNeedsConventionalHydro
+from plugins.centiv.cgep.hydro_reserve import InvalidReserveSetting, ReserveNeedsConventionalHydro
+from plugins.centiv.cgep.matrix_handover import SolverSettingsError
+from plugins.centiv.cgep.save_results import ExportSettingsError
 
 INTEGER_SETTINGS = ["continvest_required", "continvestnuclear_required", "contnuclear_required"]
 """Config settings whose False value adds integer variables to the model."""
 
 
-class TestHydroLevel:
-    @pytest.mark.parametrize("setting", ["force_hydro_october_level", "force_hydro_reserve"])
+class TestConfigConventionalHydroOnly:
+    @pytest.mark.parametrize(("setting", "expected_error"), [
+        ("force_hydro_october_level", OctoberLevelNeedsConventionalHydro),
+        ("force_hydro_reserve", ReserveNeedsConventionalHydro),
+    ])
     @pytest.mark.parametrize("cascade_level", [0, 7])
-    def test_conventional_only_setting_at_a_cascade_level_raises(self, setting: str, cascade_level: int) -> None:
-        # Arrange / Act / Assert
-        with pytest.raises(ConventionalHydroOnlyError, match=f"not with level {cascade_level}"):
+    def test_conventional_only_setting_at_a_cascade_level_raises(
+        self, setting: str, expected_error: type[ValueError], cascade_level: int,
+    ) -> None:
+        # Arrange
+        expected_message = (
+            f"{setting} works only with the conventional hydro model "
+            f"(hydro_aggregation_level = -1), not with level {cascade_level}.")
+
+        # Act & Assert
+        with pytest.raises(expected_error, match=re.escape(expected_message)):
             Config(hydro_aggregation_level=cascade_level, **{setting: True})
 
     def test_conventional_only_settings_with_conventional_hydro_are_accepted(self) -> None:
-        # Arrange / Act
-        config = Config(hydro_aggregation_level=-1, force_hydro_october_level=True, force_hydro_reserve=True)
+        # Arrange
+        hydro_settings = {"force_hydro_october_level": True, "hydro_october_level_fraction": 0.95,
+                          "force_hydro_reserve": True}
+
+        # Act
+        config = Config(hydro_aggregation_level=-1, **hydro_settings)
 
         # Assert
         assert config.force_hydro_october_level and config.force_hydro_reserve
 
     def test_cascade_level_without_conventional_only_settings_is_accepted(self) -> None:
-        # Arrange / Act
-        config = Config(hydro_aggregation_level=0)
+        # Arrange
+        cascade_level = 0
+
+        # Act
+        config = Config(hydro_aggregation_level=cascade_level)
 
         # Assert
-        assert config.hydro_aggregation_level == 0
+        assert config.hydro_aggregation_level == cascade_level
+
+
+class TestConfigOctoberLevelFraction:
+    @pytest.mark.parametrize("fraction", [0.95, 1.0])
+    def test_accepts_a_share_of_emax(self, fraction: float) -> None:
+        # Arrange
+        october_settings = {"force_hydro_october_level": True, "hydro_october_level_fraction": fraction}
+
+        # Act
+        config = Config(**october_settings)
+
+        # Assert
+        assert config.hydro_october_level_fraction == fraction
+
+    @pytest.mark.parametrize("fraction", [None, 0.0, -0.5, 1.2, float("nan")])
+    def test_rejects_a_missing_fraction_or_one_outside_zero_to_one(self, fraction: float | None) -> None:
+        # Arrange
+        expected_message = (
+            f"force_hydro_october_level is on, so hydro_october_level_fraction must be above 0 and at most 1 "
+            f"(a share of Emax), got {fraction!r}.")
+
+        # Act & Assert
+        with pytest.raises(InvalidOctoberLevelFraction, match=re.escape(expected_message)):
+            Config(force_hydro_october_level=True, hydro_october_level_fraction=fraction)
+
+    def test_does_not_read_the_fraction_with_the_flag_off(self) -> None:
+        # Arrange
+        out_of_range_fraction = 1.2
+
+        # Act
+        config = Config(force_hydro_october_level=False, hydro_october_level_fraction=out_of_range_fraction)
+
+        # Assert
+        assert config.hydro_october_level_fraction == out_of_range_fraction
 
 
 class TestConfigSolverSettings:
@@ -88,6 +140,20 @@ class TestConfigSolverSettings:
 
         # Assert
         assert getattr(config, integer_setting) is False
+
+
+class TestConfigHydroReserve:
+    @pytest.mark.parametrize("integer_setting", INTEGER_SETTINGS)
+    def test_reserve_with_integer_variables_raises(self, integer_setting: str) -> None:
+        # Arrange: the Pyomo route, so that only the reserve objects to the integer variables
+        pyomo_route = {"pass_model_to_gurobi_as_matrix": False, "rescale_model_before_solve": False}
+        expected_message = (
+            f"force_hydro_reserve needs the duals of a linear program, but {integer_setting} "
+            f"= False adds integer variables.")
+
+        # Act & Assert
+        with pytest.raises(InvalidReserveSetting, match=re.escape(expected_message)):
+            Config(force_hydro_reserve=True, **pyomo_route, **{integer_setting: False})
 
 
 class TestConfigExportSettings:

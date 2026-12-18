@@ -8,8 +8,8 @@ becomes a model outcome. `CapacityT0HydroDam` and `CapacityT0Hydro` then hold th
 level, so the hydro reserve's start check compares its floor with that level, and its
 `initial_stored_MWh` means the level at the start of the hydrological year.
 
-The constraints are built in `gen_hydro.py`; this module checks the settings and finds the
-model period that opens 1 October.
+The constraints are built in `gen_hydro.py`, the fraction is checked by `Config`; this module
+finds the model period that opens 1 October.
 """
 
 DAYS_BEFORE_OCTOBER = 31 + 28 + 31 + 30 + 31 + 30 + 31 + 31 + 30
@@ -33,13 +33,8 @@ class OctoberNotSimulated(HydroOctoberLevelError):
     """The first hour of 1 October is not among the simulated hours."""
 
 
-def check_october_level_fraction(fraction: float) -> None:
-    """Raise InvalidOctoberLevelFraction unless 0 < fraction <= 1."""
-    if not 0 < fraction <= 1:
-        raise InvalidOctoberLevelFraction(
-            f"hydro_october_level_fraction must be above 0 and at most 1 "
-            f"(a share of Emax), got {fraction!r}."
-        )
+class OctoberLevelNeedsConventionalHydro(HydroOctoberLevelError):
+    """The flag is on with a hydro cascade model; it supports only hydro_aggregation_level = -1."""
 
 
 def find_first_october_period(period_of_hour: dict[int, int]) -> int:

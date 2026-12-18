@@ -38,6 +38,10 @@ class InvalidReserveSetting(HydroReserveError):
     """A required hydro_reserve_* setting is missing or out of range."""
 
 
+class ReserveNeedsConventionalHydro(HydroReserveError):
+    """The flag is on with a hydro cascade model; it supports only hydro_aggregation_level = -1."""
+
+
 class NoParticipatingUnits(HydroReserveError):
     """No Swiss seasonal storage unit reaches the Emax threshold."""
 

@@ -56,12 +56,18 @@ from . import fleet_capacity
 from . import matrix_handover
 from . import min_local_gen
 from . import fuel_price_override
-from .hydro_october_level import FIRST_HOUR_OF_OCTOBER, check_october_level_fraction, find_first_october_period
-from .hydro_reserve import add_reserve_constraint, write_reserve_outputs
-
-
-class ConventionalHydroOnlyError(ValueError):
-    """A hydro setting that only the conventional hydro model (hydro_aggregation_level = -1) supports."""
+from .hydro_october_level import (
+    FIRST_HOUR_OF_OCTOBER,
+    InvalidOctoberLevelFraction,
+    OctoberLevelNeedsConventionalHydro,
+    find_first_october_period,
+)
+from .hydro_reserve import (
+    InvalidReserveSetting,
+    ReserveNeedsConventionalHydro,
+    add_reserve_constraint,
+    write_reserve_outputs,
+)
 
 
 @dataclass
@@ -247,8 +253,8 @@ class Config():
     """Fix the level of dams and non-daily pumps entering 1 October and run their storage year as a cycle
     (see hydro_october_level.py). When False, hydro_october_level_fraction is not read."""
 
-    hydro_october_level_fraction: float = 0.95
-    """Storage level entering 1 October as a share of each unit's Emax, in (0, 1]; read when force_hydro_october_level is True."""
+    hydro_october_level_fraction: float | None = None
+    """Storage level entering 1 October as a share of each unit's Emax, in (0, 1]; required when force_hydro_october_level is True."""
     
     disableREStarget: bool = False
     """Disable RES target for the simulation"""
@@ -356,10 +362,19 @@ class Config():
     """Only Swiss dam and non-daily pumped units with Emax >= this take part; required when force_hydro_reserve is True."""
 
     def __post_init__(self) -> None:
-        if self.hydro_aggregation_level >= 0 and (self.force_hydro_october_level or self.force_hydro_reserve):
-            raise ConventionalHydroOnlyError(
-                "force_hydro_october_level and force_hydro_reserve work only with the conventional hydro model "
-                f"(hydro_aggregation_level = -1), not with level {self.hydro_aggregation_level}")
+        if self.force_hydro_october_level and self.hydro_aggregation_level >= 0:
+            raise OctoberLevelNeedsConventionalHydro(
+                "force_hydro_october_level works only with the conventional hydro model "
+                f"(hydro_aggregation_level = -1), not with level {self.hydro_aggregation_level}.")
+        if self.force_hydro_reserve and self.hydro_aggregation_level >= 0:
+            raise ReserveNeedsConventionalHydro(
+                "force_hydro_reserve works only with the conventional hydro model "
+                f"(hydro_aggregation_level = -1), not with level {self.hydro_aggregation_level}.")
+        if self.force_hydro_october_level and (
+                self.hydro_october_level_fraction is None or not 0 < self.hydro_october_level_fraction <= 1):
+            raise InvalidOctoberLevelFraction(
+                f"force_hydro_october_level is on, so hydro_october_level_fraction must be above 0 and at most 1 "
+                f"(a share of Emax), got {self.hydro_october_level_fraction!r}.")
         if self.rescale_model_before_solve and not self.pass_model_to_gurobi_as_matrix:
             raise matrix_handover.SolverSettingsError(
                 "rescale_model_before_solve = True needs pass_model_to_gurobi_as_matrix = True: "
@@ -373,6 +388,10 @@ class Config():
                 f"pass_model_to_gurobi_as_matrix = True needs a model without integer variables, but "
                 f"{', '.join(integer_settings)} = False. Set pass_model_to_gurobi_as_matrix = False to solve "
                 f"through Pyomo.")
+        if self.force_hydro_reserve and integer_settings:
+            raise InvalidReserveSetting(
+                f"force_hydro_reserve needs the duals of a linear program, but {', '.join(integer_settings)} "
+                f"= False adds integer variables.")
         if not self.export_excel and not (self.export_parquet and self.export_raw_model_details):
             raise ExportSettingsError(
                 f"export_excel = False needs export_parquet = True and export_raw_model_details = True, got "
@@ -2570,7 +2589,6 @@ class DataImport(object):
             Dams_agg = sorted(hydro_Dam_CH + hydro_Dam_notCH)
             seasonal_hydro = Dams_agg + hydro_Pumped_notdaily
             if config.force_hydro_october_level:
-                check_october_level_fraction(config.hydro_october_level_fraction)
                 first_october_period = find_first_october_period(res_change.mappingdict)
                 seasonal_start_share = dict.fromkeys(seasonal_hydro, config.hydro_october_level_fraction)
                 logging.info(

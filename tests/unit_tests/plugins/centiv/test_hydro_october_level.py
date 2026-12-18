@@ -5,7 +5,6 @@ the constraints are the ones CentIv builds. Storage is in per unit of BASE_MVA, 
 `create_scenario_fast.py`.
 """
 
-import math
 import re
 
 import pytest
@@ -15,9 +14,7 @@ from pyomo.environ import ConcreteModel, Objective, SolverFactory, maximize, val
 from plugins.centiv.cgep.change_timeperiod_resolution import ChangeResolution
 from plugins.centiv.cgep.gen_hydro import HydroGenerators
 from plugins.centiv.cgep.hydro_october_level import (
-    InvalidOctoberLevelFraction,
     OctoberNotSimulated,
-    check_october_level_fraction,
     find_first_october_period,
 )
 from plugins.centiv.cgep.reserves import Reserves
@@ -103,27 +100,6 @@ def constant_part(constraint) -> float:
     for var in identify_variables(constraint.body):
         var.value = 0.0
     return value(constraint.body) - value(constraint.upper)
-
-
-class TestCheckOctoberLevelFraction:
-    @pytest.mark.parametrize("fraction", [0.95, 1.0])
-    def test_accepts_a_share_of_emax(self, fraction: float) -> None:
-        # Act & Assert: no error
-        check_october_level_fraction(fraction)
-
-    @pytest.mark.parametrize("fraction", [0.0, -0.5, 1.2, math.nan])
-    def test_rejects_values_outside_zero_to_one(self, fraction: float) -> None:
-        # Arrange
-        expected_message = (
-            f"hydro_october_level_fraction must be above 0 and at most 1 "
-            f"(a share of Emax), got {fraction!r}."
-        )
-
-        # Act & Assert
-        with pytest.raises(
-            InvalidOctoberLevelFraction, match=re.escape(expected_message)
-        ):
-            check_october_level_fraction(fraction)
 
 
 class TestFindFirstOctoberPeriod:
@@ -260,7 +236,7 @@ class TestHydroGeneratorsOctoberCycle:
 
     @pytest.mark.parametrize(
         ("pin_name", "unit"),
-        [("EqualEnergyDamCon", DAM), ("EqualEnergyCon", SEASONAL_PUMP)],
+        [("OctoberLevelDamCon", DAM), ("OctoberLevelCon", SEASONAL_PUMP)],
     )
     def test_level_entering_october_is_fixed_at_the_share_of_emax(
         self, pin_name: str, unit: int

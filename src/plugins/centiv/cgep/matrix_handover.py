@@ -36,6 +36,10 @@ class SolveNotOptimalError(RuntimeError):
     """Gurobi ended without an optimal solution."""
 
 
+class SolverSettingsError(ValueError):
+    """The settings of the hand-over to Gurobi contradict each other or the model."""
+
+
 @dataclass(frozen=True)
 class Scaling:
     """Power-of-two factors: value = columns * scaled value, dual = rows * scaled dual / cost_factor."""

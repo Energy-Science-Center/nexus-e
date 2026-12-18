@@ -271,17 +271,20 @@ class Config():
     """Gurobi parameters for the main solve that replace entries of
     system_state.DEFAULT_SOLVER_OPTIONS, e.g. {"BarConvTol": 1e-8, "NumericFocus": 3}"""
 
-    matrix_handover: bool = False
-    """Hand the model to Gurobi as one sparse matrix instead of row by row through Pyomo, in the main
-    solve and in the market re-solve (speed test)"""
+    pass_model_to_gurobi_as_matrix: bool = True
+    """Pass the model to Gurobi as one sparse matrix instead of row by row through Pyomo's gurobi_direct,
+    in the main solve and in the market re-solve: the same model, built much faster. Needs a model
+    without integer variables (continvest_required, continvestnuclear_required, contnuclear_required)."""
 
-    rescale_matrix: bool = False
-    """With matrix_handover: scale rows and columns by powers of two before the main solve and the
-    market re-solve, and values and duals back after each (speed test)"""
+    rescale_model_before_solve: bool = True
+    """Scale rows and columns by powers of two before the main solve and the market re-solve, and values
+    and duals back after each, so the coefficients Gurobi sees span fewer orders of magnitude.
+    Needs pass_model_to_gurobi_as_matrix."""
 
-    pause_garbage_collection: bool = False
-    """Switch Python's garbage collector off from the model build to the end of the main solve, and
-    again from fixing the investments to the end of the market re-solve (speed test)"""
+    pause_garbage_collection: bool = True
+    """Switch Python's garbage collector off from the model build to the end of the main solve, and again
+    from fixing the investments to the end of the market re-solve. Saves build time, results unchanged;
+    switch it off when memory is short, as cyclic garbage then stays until the pause ends."""
 
     resolve_solver_options: dict[str, float | int | str] = field(default_factory=dict)
     """Gurobi parameters for the LP re-solve that replace entries of
@@ -361,8 +364,19 @@ class Config():
             raise ConventionalHydroOnlyError(
                 "force_hydro_october_level and force_hydro_reserve work only with the conventional hydro model "
                 f"(hydro_aggregation_level = -1), not with level {self.hydro_aggregation_level}")
-        if self.rescale_matrix and not self.matrix_handover:
-            raise ValueError("rescale_matrix needs matrix_handover = true: only the matrix hand-over rescales")
+        if self.rescale_model_before_solve and not self.pass_model_to_gurobi_as_matrix:
+            raise matrix_handover.SolverSettingsError(
+                "rescale_model_before_solve = True needs pass_model_to_gurobi_as_matrix = True: "
+                "only the matrix hand-over to Gurobi rescales.")
+        integer_settings = [name for name, continuous in (
+            ("continvest_required", self.continvest_required),
+            ("continvestnuclear_required", self.continvestnuclear_required),
+            ("contnuclear_required", self.contnuclear_required)) if not continuous]
+        if self.pass_model_to_gurobi_as_matrix and integer_settings:
+            raise matrix_handover.SolverSettingsError(
+                f"pass_model_to_gurobi_as_matrix = True needs a model without integer variables, but "
+                f"{', '.join(integer_settings)} = False. Set pass_model_to_gurobi_as_matrix = False to solve "
+                f"through Pyomo.")
         if not self.export_excel and not (self.export_parquet and self.export_raw_model_details):
             raise ExportSettingsError(
                 f"export_excel = False needs export_parquet = True and export_raw_model_details = True, got "
@@ -3337,10 +3351,10 @@ class DataImport(object):
         print("Solving the model...")
         # Gurobi's figures of the last solve through the hand-over, for selected_stats.csv
         handover_report: matrix_handover.SolveReport | None = None
-        if config.matrix_handover:
+        if config.pass_model_to_gurobi_as_matrix:
             handover_report = matrix_handover.solve(
                 opt.model, solver_parameters(config.threads, DEFAULT_SOLVER_OPTIONS, config.solver_options),
-                rescale=config.rescale_matrix)
+                rescale=config.rescale_model_before_solve)
         else:
             opt.solve_linear(threads=config.threads, options=config.solver_options)
         gc.enable()
@@ -4042,11 +4056,11 @@ class DataImport(object):
                         {k:self.generators[k]['Conv_methdac_co2'] for k in P2X_built},
                         baseMVA))
             opt.activate_obj2()
-            if config.matrix_handover:
+            if config.pass_model_to_gurobi_as_matrix:
                 handover_report = matrix_handover.solve(
                     opt.model,
                     solver_parameters(config.threads, DEFAULT_RESOLVE_SOLVER_OPTIONS, config.resolve_solver_options),
-                    rescale=config.rescale_matrix)
+                    rescale=config.rescale_model_before_solve)
             else:
                 opt.solve_linear_LP(threads=config.threads, options=config.resolve_solver_options)
             gc.enable()

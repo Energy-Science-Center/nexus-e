@@ -252,6 +252,10 @@ class Config():
     matrix_handover: bool = False
     """Hand the model to Gurobi as one sparse matrix instead of row by row through Pyomo (speed test)"""
 
+    rescale_matrix: bool = False
+    """With matrix_handover: scale rows and columns by powers of two before the main solve, and values
+    and duals back after it (speed test). The market re-solve is not rescaled."""
+
     pause_garbage_collection: bool = False
     """Switch Python's garbage collector off from the model build to the end of the solve (speed test)"""
 
@@ -306,6 +310,10 @@ class Config():
 
     hydro_reserve_min_unit_GWh: float | None = None
     """Only Swiss dam and non-daily pumped units with Emax >= this take part; required when force_hydro_reserve is True."""
+
+    def __post_init__(self) -> None:
+        if self.rescale_matrix and not self.matrix_handover:
+            raise ValueError("rescale_matrix needs matrix_handover = true: only the matrix hand-over rescales")
 
 
 def _per_unit_by_hour(
@@ -3113,7 +3121,8 @@ class DataImport(object):
             raise SystemExit(0)
         if config.matrix_handover:
             matrix_handover.solve(
-                opt.model, {"Threads": config.threads, **DEFAULT_SOLVER_OPTIONS, **config.solver_options})
+                opt.model, {"Threads": config.threads, **DEFAULT_SOLVER_OPTIONS, **config.solver_options},
+                rescale=config.rescale_matrix)
         else:
             opt.solve_linear(threads=config.threads, options=config.solver_options)
         gc.enable()

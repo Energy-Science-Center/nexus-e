@@ -1,5 +1,8 @@
 """Swiss hydro reserve ("Wasserkraftreserve"): a floor on stored hydro energy.
 
+A storage-energy floor, not a balancing reserve: the FCR/FRR/RR reserve power of hydro units
+is set elsewhere (`HydroGenerators.set_hydro_power_dam_reserves`).
+
     sum over participating units g of SoC[g, t]  >=  R / baseMVA     for every t
 
 Participating units: Swiss dam and non-daily pumped units with Emax >= threshold.
@@ -101,22 +104,25 @@ class ReserveFloor:
                 f"a non-negative number of GWh, got {min_unit_GWh!r}."
             )
 
-        capacity_MWh, initial_MWh = _seasonal_storage_MWh(model, swiss_unit_ids, baseMVA)
+        storage_by_unit = _seasonal_storage_MWh(model, swiss_unit_ids, baseMVA)
         unit_ids = tuple(
-            sorted(g for g, emax in capacity_MWh.items() if emax >= min_unit_GWh * MWH_PER_GWH)
+            sorted(
+                g for g, storage in storage_by_unit.items()
+                if storage.emax_MWh >= min_unit_GWh * MWH_PER_GWH
+            )
         )
         if not unit_ids:
             raise NoParticipatingUnits(
                 f"No Swiss dam or non-daily pumped unit has Emax >= "
                 f"{min_unit_GWh} GWh (hydro_reserve_min_unit_GWh)."
             )
-        participating_Emax_MWh = sum(capacity_MWh[g] for g in unit_ids)
+        participating_Emax_MWh = sum(storage_by_unit[g].emax_MWh for g in unit_ids)
         if floor_MWh > participating_Emax_MWh:
             raise ReserveExceedsStorage(
                 f"hydro_reserve_MWh = {floor_MWh} MWh exceeds the summed Emax "
                 f"{participating_Emax_MWh} MWh of the {len(unit_ids)} participating units."
             )
-        initial_stored_MWh = sum(initial_MWh[g] for g in unit_ids)
+        initial_stored_MWh = sum(storage_by_unit[g].initial_MWh for g in unit_ids)
         if initial_stored_MWh < floor_MWh:
             raise InitialStorageBelowReserve(
                 f"The participating units start with {initial_stored_MWh} MWh "
@@ -164,21 +170,30 @@ def add_reserve_constraint(
     return floor
 
 
+@dataclass(frozen=True)
+class SeasonalStorage:
+    """Reservoir capacity and initial storage of one unit, in MWh."""
+
+    emax_MWh: float
+    initial_MWh: float
+
+
 def _seasonal_storage_MWh(
     model: ConcreteModel, swiss_unit_ids: Collection[int], baseMVA: float
-) -> tuple[dict[int, float], dict[int, float]]:
-    """Return Emax and initial storage in MWh of the Swiss dam and non-daily pumped units."""
-    capacity_MWh: dict[int, float] = {}
-    initial_MWh: dict[int, float] = {}
+) -> dict[int, SeasonalStorage]:
+    """Return the storage of each Swiss dam and non-daily pumped unit, by unit id."""
+    storage_by_unit: dict[int, SeasonalStorage] = {}
     for emax_param, initial_param in (
         (model.MaxEnergyCapacityHydroDam, model.CapacityT0HydroDam),
         (model.MaxEnergyCapacityHydro, model.CapacityT0Hydro),
     ):
         for g in emax_param:
             if g in swiss_unit_ids:
-                capacity_MWh[g] = value(emax_param[g]) * baseMVA
-                initial_MWh[g] = value(initial_param[g]) * baseMVA
-    return capacity_MWh, initial_MWh
+                storage_by_unit[g] = SeasonalStorage(
+                    emax_MWh=value(emax_param[g]) * baseMVA,
+                    initial_MWh=value(initial_param[g]) * baseMVA,
+                )
+    return storage_by_unit
 
 
 def collect_reserve_duals(
@@ -234,7 +249,7 @@ def summarise_reserve_duals(hourly_duals: pd.DataFrame, floor: ReserveFloor) -> 
         "first_binding_label": hour_label(first_hour),
         "last_binding_hour_of_year": last_hour,
         "last_binding_label": hour_label(last_hour),
-        "zero_threshold_CHF_per_MWh": BINDING_DUAL_THRESHOLD_CHF_PER_MWH,
+        "binding_dual_threshold_CHF_per_MWh": BINDING_DUAL_THRESHOLD_CHF_PER_MWH,
     }
     return pd.DataFrame([reserve_summary])
 

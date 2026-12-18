@@ -65,29 +65,31 @@ def build_fleet_model(num_periods: int, e_ini: float) -> ConcreteModel:
     hydro = HydroGenerators(state, sorted(EMAX_MWH))
     no_inflow = {t: 0.0 for t in range(num_periods)}
 
-    def per_unit(units: list[int], quantity: dict[int, float]) -> dict[int, float]:
-        return {g: quantity[g] for g in units}
+    def for_units(
+        units: list[int], value_by_unit: dict[int, float | dict[int, float]],
+    ) -> dict[int, float | dict[int, float]]:
+        return {g: value_by_unit[g] for g in units}
 
     emax_pu = {g: emax / BASE_MVA for g, emax in EMAX_MWH.items()}
-    one = {g: 1.0 for g in EMAX_MWH}
-    zero = {g: 0.0 for g in EMAX_MWH}
-    start = {g: e_ini for g in EMAX_MWH}
+    ones = {g: 1.0 for g in EMAX_MWH}
+    zeros = {g: 0.0 for g in EMAX_MWH}
+    start_share = {g: e_ini for g in EMAX_MWH}
     inflow = {g: no_inflow for g in EMAX_MWH}
     dams, pumps, daily = [0, 1], [2, 4], [3]
     hydro.set_hydro_power_dam(
-        dams, per_unit(dams, zero), per_unit(dams, emax_pu), per_unit(dams, one),
-        per_unit(dams, zero), per_unit(dams, start), per_unit(dams, inflow),
-        per_unit(dams, one), 1,
+        dams, for_units(dams, zeros), for_units(dams, emax_pu), for_units(dams, ones),
+        for_units(dams, zeros), for_units(dams, start_share), for_units(dams, inflow),
+        for_units(dams, ones), 1,
     )
     hydro.set_hydro_power_Pumped(
-        pumps, per_unit(pumps, zero), per_unit(pumps, emax_pu), per_unit(pumps, one),
-        per_unit(pumps, one), per_unit(pumps, start), per_unit(pumps, inflow),
-        per_unit(pumps, one), per_unit(pumps, one), 1,
+        pumps, for_units(pumps, zeros), for_units(pumps, emax_pu), for_units(pumps, ones),
+        for_units(pumps, ones), for_units(pumps, start_share), for_units(pumps, inflow),
+        for_units(pumps, ones), for_units(pumps, ones), 1,
     )
     hydro.set_hydro_power_Pumped_daily(
-        daily, per_unit(daily, zero), per_unit(daily, emax_pu), per_unit(daily, one),
-        per_unit(daily, one), per_unit(daily, start), per_unit(daily, inflow),
-        per_unit(daily, one), per_unit(daily, one), 1,
+        daily, for_units(daily, zeros), for_units(daily, emax_pu), for_units(daily, ones),
+        for_units(daily, ones), for_units(daily, start_share), for_units(daily, inflow),
+        for_units(daily, ones), for_units(daily, ones), 1,
     )
     return state.model
 
@@ -300,7 +302,7 @@ class TestSummariseReserveDuals:
         assert reserve_summary["first_binding_label"] == "01-01 05:00"
         assert reserve_summary["last_binding_hour_of_year"] == 9
         assert reserve_summary["last_binding_label"] == "01-01 09:00"
-        assert reserve_summary["zero_threshold_CHF_per_MWh"] == BINDING_DUAL_THRESHOLD_CHF_PER_MWH
+        assert reserve_summary["binding_dual_threshold_CHF_per_MWh"] == BINDING_DUAL_THRESHOLD_CHF_PER_MWH
 
     def test_without_binding_period_has_no_dates(self) -> None:
         # Arrange

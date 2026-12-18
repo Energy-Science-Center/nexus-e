@@ -164,6 +164,8 @@ For each element type and attribute, mapping files are created in both direction
 
 The following sections (1-12) contain post-processed result files created through custom code that extracts data from the optimization model, performs manual remapping and aggregation, and saves formatted outputs. Helper methods from the `SaveResults` class in `save_results.py` are used for file writing.
 
+With `export_excel = false` in the centiv parameters, none of the `.xlsx` files below is written. Single-sheet tables are written as `.parquet` under the same name; the large hourly and multi-sheet workbooks are dropped, because the `_labelled.parquet`, `.csv` and raw-dump files hold the same data or what it is computed from. The `postprocess` and `update_investments` modules read the `.xlsx` files, so a playlist with one of them is refused at start-up: such a run has no postprocess tables and no MySQL upload.
+
 ---
 
 ## 1. Investment Stage Decision Files

@@ -24,25 +24,32 @@ labelled table: the older all-string transcriptions are also .parquet, so the fi
 extension cannot tell the two apart."""
 
 
+class ExportSettingsError(ValueError):
+    """The export_* settings would leave results that are written nowhere."""
+
+
 class SaveResults:
-    def __init__(self, results_folder: str, export_excel: bool = True):
+    def __init__(self, results_folder: str, export_excel: bool) -> None:
         self.__results_folder = results_folder
         self.__export_excel = export_excel
 
-    def saveExcelOrParquet(self, frame: pd.DataFrame, filename_stem: str, sheet_name: str = "Sheet1") -> None:
+    def saveExcelOrParquet(
+        self, table_to_write: pd.DataFrame, filename_stem: str, sheet_name: str = "Sheet1",
+    ) -> None:
         """Write a table that CentIv writes in one file only: as <stem>.xlsx, or, when
         export_excel is False, as <stem>.parquet with the index as column 0. A repeated
         column name gets the ending pd.read_excel gives it: 0, 0.1, 0.2."""
         if self.__export_excel:
             with pd.ExcelWriter(os.path.join(self.__results_folder, f"{filename_stem}.xlsx"),
                                 engine="xlsxwriter") as writer:
-                frame.to_excel(writer, sheet_name=sheet_name)
+                table_to_write.to_excel(writer, sheet_name=sheet_name)
             return
-        frame_with_index = frame.reset_index()
+        frame_with_index = table_to_write.reset_index()
         # parquet column names are strings; CentIv heads nodal and branch columns with integer ids
-        names = pd.Series([str(column) for column in frame_with_index.columns])
-        repeats = names.groupby(names).cumcount()
-        frame_with_index.columns = names.where(repeats == 0, names + "." + repeats.astype(str))
+        column_names = pd.Series([str(column) for column in frame_with_index.columns])
+        repeat_counts = column_names.groupby(column_names).cumcount()
+        frame_with_index.columns = column_names.where(
+            repeat_counts == 0, column_names + "." + repeat_counts.astype(str))
         frame_with_index.to_parquet(os.path.join(self.__results_folder, f"{filename_stem}.parquet"),
                                     index=False, compression="zstd")
 
@@ -167,7 +174,8 @@ class SaveResults:
         it, then one float64 column per generator/bus/branch -- and the column labels
         as JSON under the `centiv_labels` metadata key (a parquet column has one
         type, so the xlsx's label rows cannot sit above the data). Labels match data
-        columns BY KEY; an unlabelled data column raises.
+        columns BY KEY; an unlabelled data column raises. No series (e.g. no candidate
+        battery once all are closed) writes no file.
 
         series_by_column: hourly values keyed by the model's integer object ids.
         unit: e.g. 'MWh'; None omits the key (absence = unknown, not a default).
@@ -177,7 +185,6 @@ class SaveResults:
             those same objects here.
         write_columns_without_data: False drops the labelled columns with no series;
             True keeps them as NaN, matching the xlsx of the same data.
-        No series (e.g. no candidate battery once all are closed) writes no file.
         """
         if not series_by_column:
             logging.info("%s: no series to write, so no labelled parquet.", filename)

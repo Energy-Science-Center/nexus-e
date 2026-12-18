@@ -37,7 +37,7 @@ class TestLabelledParquet:
             "name": [{0: "alpha", 1: "beta", 2: "gamma"}],
         }
         ts = {0: [1.0, 2.0], 2: [3.0, 4.0]}
-        sut = SaveResults(str(tmp_path))
+        sut = SaveResults(str(tmp_path), export_excel=True)
 
         # Act
         sut.saveLabelledTable(ts, "Example_hourly_ALL_LP.xlsx", "MWh", labels)
@@ -56,18 +56,17 @@ class TestLabelledParquet:
         # Arrange
         labels = {"country": [{0: "CH", 1: "DE"}]}
         ts = {0: [1.0], 1: [2.0], 2: [3.0]}
-        sut = SaveResults(str(tmp_path))
+        sut = SaveResults(str(tmp_path), export_excel=True)
 
         # Act / Assert
         with pytest.raises(ValueError, match="no label"):
             sut.saveLabelledTable(ts, "Example.xlsx", "MWh", labels)
 
     def test_no_series_writes_no_file(self, tmp_path):
-        """A run with every candidate battery closed has no candidate SoC series;
-        it crashed here after a 10 h solve, before writing the rest of its results."""
+        """No series, as with every candidate battery closed: no file is written."""
         # Arrange
         labels = {"country": [{0: "CH", 1: "DE"}]}
-        sut = SaveResults(str(tmp_path))
+        sut = SaveResults(str(tmp_path), export_excel=True)
 
         # Act
         sut.saveLabelledTable({}, "Example.xlsx", "MWh", labels, write_columns_without_data=False)
@@ -81,7 +80,7 @@ class TestLabelledParquet:
         # Arrange
         labels = {"country": [{0: "CH", 1: "DE", 2: "FR"}]}
         ts = {0: [1.0], 2: [3.0]}
-        sut = SaveResults(str(tmp_path))
+        sut = SaveResults(str(tmp_path), export_excel=True)
 
         # Act
         sut.saveLabelledTable(ts, "Example.xlsx", "MWh", labels, write_columns_without_data=False)
@@ -98,7 +97,7 @@ class TestLabelledParquet:
         stop assuming its own unit and start trusting a fabricated one."""
         # Arrange
         labels = {"country": [{0: "CH"}]}
-        sut = SaveResults(str(tmp_path))
+        sut = SaveResults(str(tmp_path), export_excel=True)
 
         # Act
         sut.saveLabelledTable({0: [1.0]}, "Example.xlsx", unit, labels)
@@ -115,7 +114,7 @@ class TestPlainFrame:
         its neighbour -- silent, and still shaped like plausible hydro."""
         # Arrange -- a frame indexed by hour, as the Reservoirs sheets are
         frame = pd.DataFrame({"plant_a": [1.0, 2.0, 3.0], "plant_b": [4.0, 5.0, 6.0]})
-        sut = SaveResults(str(tmp_path))
+        sut = SaveResults(str(tmp_path), export_excel=True)
 
         # Act
         sut.savePlainFrame(frame, "Reservoirs_DamLevel_hourly_CH.parquet", unit="MWh")
@@ -176,15 +175,15 @@ class TestExcelOrParquet:
         # Arrange
         level_by_month = pd.concat([pd.DataFrame(["Jan", "Feb"]), pd.DataFrame([7.5, 8.5])], axis=1)
 
-        # Act
-        SaveResults(str(tmp_path), export_excel=False).saveExcelOrParquet(level_by_month, "any_table")
-        SaveResults(str(tmp_path), export_excel=True).saveExcelOrParquet(level_by_month, "any_table")
+        sut = SaveResults(str(tmp_path), export_excel=False)
 
-        # Assert
+        # Act
+        sut.saveExcelOrParquet(level_by_month, "any_table")
+
+        # Assert: pd.read_excel names the second of two columns 0 "0.1"
         parquet = pd.read_parquet(tmp_path / "any_table.parquet")
-        workbook = pd.read_excel(tmp_path / "any_table.xlsx")
-        assert list(parquet.columns[1:]) == [str(name) for name in workbook.columns[1:]]
-        assert parquet.iloc[:, 1:].to_numpy().tolist() == workbook.iloc[:, 1:].to_numpy().tolist()
+        assert list(parquet.columns) == ["index", "0", "0.1"]
+        assert parquet.iloc[:, 1:].to_numpy().tolist() == [["Jan", 7.5], ["Feb", 8.5]]
 
 
 def read_selected_stats(folder: Path) -> pd.Series:

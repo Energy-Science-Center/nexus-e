@@ -5,8 +5,9 @@ from unittest.mock import Mock
 import pytest
 
 # Package import: create_scenario_fast uses relative imports.
-from src.plugins.centiv.cgep.create_scenario_fast import CentIvModule, Config, ConventionalHydroOnlyError, ExportSettingsError
+from src.plugins.centiv.cgep.create_scenario_fast import CentIvModule, Config, ConventionalHydroOnlyError
 from src.plugins.centiv.cgep.matrix_handover import SolverSettingsError
+from src.plugins.centiv.cgep.save_results import ExportSettingsError
 
 INTEGER_SETTINGS = ["continvest_required", "continvestnuclear_required", "contnuclear_required"]
 """Config settings whose False value adds integer variables to the model."""

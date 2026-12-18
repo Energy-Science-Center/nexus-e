@@ -48,7 +48,7 @@ from .hydro_cascade_setup import (
     log_cascade_reserve_diagnostics, read_reservoir_inflows,
 )
 from .reserves import Reserves
-from .save_results import SaveResults
+from .save_results import ExportSettingsError, SaveResults
 from .save_results import saveVarParDuals, saveSelectedStats, saveMappingFiles, saveFleetCapacityDuals, saveMinLocalGenDuals
 from .system_state import DEFAULT_RESOLVE_SOLVER_OPTIONS, DEFAULT_SOLVER_OPTIONS, SystemState, solver_parameters
 
@@ -62,10 +62,6 @@ from .hydro_reserve import add_reserve_constraint, write_reserve_outputs
 
 class ConventionalHydroOnlyError(ValueError):
     """A hydro setting that only the conventional hydro model (hydro_aggregation_level = -1) supports."""
-
-
-class ExportSettingsError(ValueError):
-    """The export_* settings would leave results that are written nowhere."""
 
 
 @dataclass
@@ -220,17 +216,17 @@ class Config():
 
     export_parquet: bool = True
     """If True, additionally write results as parquet alongside the existing xlsx and
-    csv; whether the xlsx are written is export_excel. Currently covers the hourly `_labelled`
-    tables (see SaveResults.saveLabelledTable); the remaining plain-file exports will
-    come under the same flag. Does NOT cover the raw variable/parameter/dual dump,
-    which is parquet regardless and is governed by export_raw_model_details."""
+    csv; whether the xlsx are written is export_excel. Covers the hourly `_labelled` tables
+    (see SaveResults.saveLabelledTable); GenerationConsumptionPerGenGenNames is written as
+    parquet only when export_excel is False. Does NOT cover the raw variable/parameter/dual
+    dump, which is parquet regardless and is governed by export_raw_model_details."""
 
     export_excel: bool = True
-    """If False, write no .xlsx file. The postprocess and update_investments modules read those files
-    and cannot run on the results: no postprocess tables, no MySQL upload, no webviewer page.
-    Single-sheet tables become .parquet. The large hourly and multi-sheet workbooks are dropped: the
-    `_labelled` parquet, csv and raw dump hold the same data or what it is computed from, so
-    export_parquet and export_raw_model_details must be True."""
+    """False means no postprocess, no MySQL results upload and no Nexus-e webviewer page for the run.
+    With False, CentIv writes no .xlsx file, and the postprocess and update_investments modules need
+    those files. Single-sheet tables become .parquet; the large hourly and multi-sheet workbooks are
+    dropped, as the `_labelled` parquet, csv and raw dump hold their data or what it is computed from.
+    Needs export_parquet and export_raw_model_details True."""
 
     continvest_required: bool = True
     """Flag for whether we require continuous investments in candidate conventional units (1) or not (0)"""

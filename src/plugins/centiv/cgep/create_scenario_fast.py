@@ -3381,23 +3381,24 @@ class DataImport(object):
         duration_log_dict['15'] = (time.time() - time_restarted)/60
         logging.debug('Within GetOptimization, time for solving the optimization problem, 15: %f minutes' %duration_log_dict['15'])
         time_restarted = time.time()
+        investment_results_folder = results_folder.replace("CentIv", "InvestmentRun")
         if config.export_raw_model_details:
-            saveVarParDuals(opt.model, results_folder.replace("CentIv", "InvestmentRun"), export_duals_all=config.export_duals_all)
+            saveVarParDuals(opt.model, investment_results_folder, export_duals_all=config.export_duals_all)
 
         # Fleet ceilings bind in this stage, so duals go with the investment results.
         saveFleetCapacityDuals(
             fleet_capacity.collect_duals(opt.model, capped_fleets),
-            results_folder.replace("CentIv", "InvestmentRun"),
+            investment_results_folder,
             export_parquet=config.export_parquet)
 
         # The floor binds in the investment stage; in the market re-solve every
         # term is fixed, so its duals belong with the investment results.
         saveMinLocalGenDuals(
             min_local_gen.collect_duals(opt.model, mlg, baseMVA),
-            results_folder.replace("CentIv", "InvestmentRun"),
+            investment_results_folder,
             export_parquet=config.export_parquet)
         if reserve_floor is not None:
-            write_reserve_outputs(opt.model, reserve_floor, baseMVA, res_change.revmapping, results_folder.replace("CentIv", "InvestmentRun"))
+            write_reserve_outputs(opt.model, reserve_floor, baseMVA, res_change.revmapping, investment_results_folder)
 
         #16.Post Processing
         #16.0 Initiating and basic info extraction

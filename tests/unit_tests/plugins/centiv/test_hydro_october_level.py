@@ -8,6 +8,7 @@ the constraints are the ones CentIv builds. Storage is in per unit of BASE_MVA, 
 import re
 
 import pytest
+from pyomo.core.base.constraint import _ConstraintData
 from pyomo.core.expr.current import identify_variables
 from pyomo.environ import ConcreteModel, Objective, SolverFactory, maximize, value
 
@@ -86,7 +87,7 @@ def build_hydro_model(
     return state.model
 
 
-def storage_variables_in(constraint) -> set[str]:
+def storage_variables_in(constraint: _ConstraintData) -> set[str]:
     """Return the names of the SoC variables a constraint row refers to."""
     return {
         var.name
@@ -95,7 +96,7 @@ def storage_variables_in(constraint) -> set[str]:
     }
 
 
-def constant_part(constraint) -> float:
+def constant_part(constraint: _ConstraintData) -> float:
     """Return the row's body minus its upper bound with every variable at zero, i.e. its constant term."""
     for var in identify_variables(constraint.body):
         var.value = 0.0
@@ -325,10 +326,10 @@ class TestHydroGeneratorsLaterPeriods:
         )
 
         # Act
-        row = getattr(model, constraint_name)[index]
+        constraint_row = getattr(model, constraint_name)[index]
 
         # Assert
-        assert storage_variables_in(row) == expected_storage
+        assert storage_variables_in(constraint_row) == expected_storage
 
 
 @pytest.mark.requires_gurobi

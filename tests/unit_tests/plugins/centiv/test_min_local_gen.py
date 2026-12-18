@@ -13,12 +13,14 @@ it quietly changes the answer.
 
 import logging
 import re
+from dataclasses import fields
 
 import pytest
 from pyomo.environ import (ConcreteModel, NonNegativeReals, Param, Set,
                            Suffix, Var, value)
 
 import plugins.centiv.cgep.min_local_gen as min_local_gen
+from plugins.centiv.cgep.create_scenario_fast import Config
 from plugins.centiv.cgep.min_local_gen import (FloorAlreadyUnreachable, MalformedSeason,
                            PotentialSource, UnknownCountry,
                            UnmatchedTechnologies)
@@ -578,10 +580,14 @@ class TestCollectDuals:
         assert outcome.achieved_MWh == pytest.approx(30_000.0)
 
 
-def test_fake_config_sets_only_fields_of_the_real_config():
-    """A setting the real Config lacks would pass here and crash a run (tpResolution did)."""
-    from dataclasses import fields
+class TestFakeConfig:
+    def test_sets_only_fields_of_the_real_config(self) -> None:
+        """A setting that the real Config lacks would pass here and fail in a run."""
+        # Arrange
+        config_field_names = {config_field.name for config_field in fields(Config)}
 
-    from src.plugins.centiv.cgep.create_scenario_fast import Config
+        # Act
+        fake_setting_names = set(vars(FakeConfig()))
 
-    assert set(vars(FakeConfig())) <= {field.name for field in fields(Config)}
+        # Assert
+        assert fake_setting_names <= config_field_names

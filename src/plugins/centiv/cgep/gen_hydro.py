@@ -5,13 +5,16 @@ import numpy as np
 from pyomo.core.expr.numvalue import NumericValue
 
 from .row_limits import between
+from .system_state import SystemState
 
 
 class HydroGenerators:
-    def __init__(self, state, gens, first_october_period: int | None = None):
-        """first_october_period: model period that opens 1 October. When set, dams and
-        non-daily pumps run the year as a cycle pinned at that date (hydro_october_level.py);
-        None keeps the start at the first period and the end condition."""
+    def __init__(self, state: SystemState, gens: list[int], first_october_period: int | None = None) -> None:
+        """Add the storage level and spill variables of the hydro units `gens` to the model.
+
+        first_october_period: model period that opens 1 October. When set, dams and non-daily pumps
+        run the year as a cycle pinned at that date (hydro_october_level.py); None keeps the start
+        at the first period and the end condition."""
         num_snaphots = state.num_snaphots
         self.num_snaphots = num_snaphots
         self.state = state

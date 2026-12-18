@@ -22,27 +22,27 @@ class TargetUnreachable(TargetError):
 
 
 def target_inequality(
-    potential: NumericValue | float, target: float, target_name: str, base_mva: float
+    potential: NumericValue | float, target: float, target_name: str, baseMVA: float
 ) -> NumericValue | tuple[int]:
     """Return `potential >= target` as a constraint body, or Constraint.Feasible.
 
-    Both sides are in per unit of base_mva times hours. When `potential` holds no
+    Both sides are in per unit of baseMVA times hours. When `potential` holds no
     decision variable, it returns Pyomo's Constraint.Feasible marker (logged) if
     it meets the target, and raises TargetUnreachable otherwise.
     """
     if not is_constant(potential):
         return potential >= target
     fixed_potential = value(potential)
-    target_twh = target * base_mva / MWH_PER_TWH
-    fixed_potential_twh = fixed_potential * base_mva / MWH_PER_TWH
+    target_twh = target * baseMVA / MWH_PER_TWH
+    fixed_potential_twh = fixed_potential * baseMVA / MWH_PER_TWH
     if fixed_potential < target:
         raise TargetUnreachable(
             f"{target_name} of {target_twh:.3f} TWh is above the fixed potential "
             f"of {fixed_potential_twh:.3f} TWh, and no unit in it can be built."
         )
     logging.info(
-        f"{target_name} of {target_twh:.3f} TWh is met by the fixed potential of "
-        f"{fixed_potential_twh:.3f} TWh; no unit in it can be built, so the "
-        f"constraint is skipped."
+        "%s of %.3f TWh is met by the fixed potential of %.3f TWh; no unit in it can be built, "
+        "so the constraint is skipped.",
+        target_name, target_twh, fixed_potential_twh,
     )
     return Constraint.Feasible

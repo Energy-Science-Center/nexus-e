@@ -37,7 +37,7 @@ def build_model_with_fixed_potential(potential_per_period: float) -> ConcreteMod
 
 
 class TestTargetInequality:
-    def test_returns_inequality_when_potential_holds_a_variable(self):
+    def test_returns_inequality_when_potential_holds_a_variable(self) -> None:
         # Arrange
         model = build_model_with_fixed_potential(potential_per_period=1.0)
         model.BuiltCapacity = Var(within=NonNegativeReals)
@@ -56,7 +56,7 @@ class TestTargetInequality:
         model.BuiltCapacity.value = 4.0
         assert model.TargetCon.body() == pytest.approx(6.0)
 
-    def test_skips_constraint_when_fixed_potential_meets_target(self, caplog):
+    def test_skips_constraint_when_fixed_potential_meets_target(self, caplog: pytest.LogCaptureFixture) -> None:
         # Arrange: fixed potential 2 x 1e4 = 2 TWh against a 1.5 TWh target.
         model = build_model_with_fixed_potential(potential_per_period=1e4)
         potential = sum(model.FixedPotential[t] for t in model.Periods)
@@ -74,7 +74,7 @@ class TestTargetInequality:
             "2.000 TWh; no unit in it can be built, so the constraint is skipped."
         ]
 
-    def test_skips_constraint_when_fixed_potential_equals_target(self):
+    def test_skips_constraint_when_fixed_potential_equals_target(self) -> None:
         # Arrange
         model = build_model_with_fixed_potential(potential_per_period=1e4)
         potential = sum(model.FixedPotential[t] for t in model.Periods)
@@ -87,7 +87,7 @@ class TestTargetInequality:
         # Assert
         assert len(model.TargetCon) == 0
 
-    def test_raises_when_fixed_potential_is_below_target(self):
+    def test_raises_when_fixed_potential_is_below_target(self) -> None:
         # Arrange: fixed potential 2 TWh against a 3 TWh target.
         model = build_model_with_fixed_potential(potential_per_period=1e4)
         potential = sum(model.FixedPotential[t] for t in model.Periods)
@@ -100,7 +100,7 @@ class TestTargetInequality:
         with pytest.raises(TargetUnreachable, match=re.escape(expected_message)):
             target_inequality(potential, 3e4, TARGET_NAME, BASE_MVA)
 
-    def test_raises_when_target_sums_over_no_unit(self):
+    def test_raises_when_target_sums_over_no_unit(self) -> None:
         # Arrange: an empty sum, as for a target whose unit lists are empty.
         potential = sum([])
         expected_message = (
@@ -137,7 +137,7 @@ def build_power_flow_with_fixed_pv(
 
 class TestRESTargetWithFixedUnits:
     @pytest.mark.parametrize("power_flow_class", TARGET_MODULES)
-    def test_skips_met_target(self, power_flow_class):
+    def test_skips_met_target(self, power_flow_class: type) -> None:
         # Arrange: fixed PV potential 2 TWh (2 x 1e4 per unit) against 1.5 TWh.
         power_flow = build_power_flow_with_fixed_pv(power_flow_class, 1e4)
 
@@ -152,7 +152,7 @@ class TestRESTargetWithFixedUnits:
         assert len(power_flow.model.RESCon) == 0
 
     @pytest.mark.parametrize("power_flow_class", TARGET_MODULES)
-    def test_raises_on_unmet_target(self, power_flow_class):
+    def test_raises_on_unmet_target(self, power_flow_class: type) -> None:
         # Arrange: fixed PV potential 2 TWh against 3 TWh.
         power_flow = build_power_flow_with_fixed_pv(power_flow_class, 1e4)
         expected_message = (
@@ -169,7 +169,7 @@ class TestRESTargetWithFixedUnits:
             )
 
     @pytest.mark.parametrize("power_flow_class", TARGET_MODULES)
-    def test_distiv_target_raises_on_unmet_target(self, power_flow_class):
+    def test_distiv_target_raises_on_unmet_target(self, power_flow_class: type) -> None:
         # Arrange: fixed PV potential 2 TWh against 3 TWh; DistIv must be set up first.
         power_flow = build_power_flow_with_fixed_pv(power_flow_class, 1e4)
         power_flow.model.CurtaildistIvInj = Var()
@@ -186,7 +186,7 @@ class TestRESTargetWithFixedUnits:
                 res_target=3e6, tpResolution=1, baseMVA=BASE_MVA,
             )
 
-    def test_production_target_raises_on_unmet_target(self):
+    def test_production_target_raises_on_unmet_target(self) -> None:
         # Arrange: only the non-expansion module has the production target.
         power_flow = build_power_flow_with_fixed_pv(DC_PowerFlow_TrafoFlex, 1e4)
         expected_message = (
@@ -205,7 +205,7 @@ class TestRESTargetWithFixedUnits:
 
 class TestRooftopPVTargetWithFixedUnits:
     @pytest.mark.parametrize("power_flow_class", TARGET_MODULES)
-    def test_generation_target_without_units_raises(self, power_flow_class):
+    def test_generation_target_without_units_raises(self, power_flow_class: type) -> None:
         # Arrange: no rooftop PV unit at all, so the target sums to 0 TWh.
         power_flow = build_power_flow_with_fixed_pv(power_flow_class, 1e4)
         expected_message = (
@@ -220,7 +220,7 @@ class TestRooftopPVTargetWithFixedUnits:
             )
 
     @pytest.mark.parametrize("power_flow_class", TARGET_MODULES)
-    def test_skips_met_target(self, power_flow_class):
+    def test_skips_met_target(self, power_flow_class: type) -> None:
         # Arrange: fixed rooftop PV potential 2 TWh against 1.5 TWh x 1.009.
         power_flow = build_power_flow_with_fixed_pv(power_flow_class, 1e4)
 
@@ -234,7 +234,7 @@ class TestRooftopPVTargetWithFixedUnits:
         assert len(power_flow.model.rooftop_PV_target_constraint) == 0
 
     @pytest.mark.parametrize("power_flow_class", TARGET_MODULES)
-    def test_raises_on_unmet_target(self, power_flow_class):
+    def test_raises_on_unmet_target(self, power_flow_class: type) -> None:
         # Arrange: 2 TWh fixed against 2 TWh x 1.5; the oversize factor counts.
         power_flow = build_power_flow_with_fixed_pv(power_flow_class, 1e4)
         expected_message = (

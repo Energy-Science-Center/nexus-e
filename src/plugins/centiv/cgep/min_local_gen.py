@@ -79,7 +79,7 @@ class SeasonSettings(Protocol):
 
     force_min_local_gen: bool
     timeperiods: int
-    tpResolution: float
+    resolution_in_days: int
     min_local_gen_country: str
     min_local_gen_technologies: list[str] | str
     min_local_gen_months: list[int]

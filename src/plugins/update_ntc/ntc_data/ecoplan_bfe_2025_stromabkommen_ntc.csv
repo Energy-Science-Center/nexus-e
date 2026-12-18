@@ -1,4 +1,4 @@
-scenario,year,border,line_name,export_MW,import_MW,source
+scenario,year,border,line_name,export_MW,import_MW,citation
 ecoplan_market_coupling,2030,CH-AT,AT_X_380--AT_380,470,680,"Ecoplan AG (2025), Stromabkommen zwischen der Schweiz und der EU, for BFE, Abbildung B-5, p. 110"
 ecoplan_market_coupling,2030,CH-DE,DE_X_380--DE_380,2290,1690,"Ecoplan AG (2025), Stromabkommen zwischen der Schweiz und der EU, for BFE, Abbildung B-5, p. 110; CH-DE export: minimum of winter 2290 MW and summer 2450 MW, chosen to be conservative; CH-DE import: minimum of 1690 MW until 31.6. (as printed) and 2090 MW from 1.7., chosen to be conservative"
 ecoplan_market_coupling,2030,CH-FR,FR_X_380--FR_380,1320,4210,"Ecoplan AG (2025), Stromabkommen zwischen der Schweiz und der EU, for BFE, Abbildung B-5, p. 110"

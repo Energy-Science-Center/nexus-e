@@ -21,14 +21,14 @@ from nexus_e_interface.tables import (
     LineData,
     NetworkConfigInfo,
 )
-from src.plugins.update_ntc.nexus_e_plugin import (
-    NTC_CSV_PATH,
-    REQUIRED_COLUMNS,
-    NexusePlugin,
+from plugins.update_ntc.nexus_e_plugin import (
     NtcConfigurationError,
     NtcDataError,
     NtcInputFileError,
-    read_ntc_targets,
+    NTC_CSV_PATH,
+    REQUIRED_COLUMNS,
+    NexusePlugin,
+    read_border_ntcs,
 )
 
 MARKET_COUPLING = "ecoplan_market_coupling"
@@ -130,7 +130,7 @@ def read_line_capacities(database_path: Path) -> dict[str, tuple[float, float]]:
         lines = connection.execute(
             select(LineData.LineName, LineData.rateA, LineData.rateA2)
         ).all()
-    return {name: (rate_a, rate_a2) for name, rate_a, rate_a2 in lines}
+    return {line_name: (rate_a, rate_a2) for line_name, rate_a, rate_a2 in lines}
 
 
 def copy_parameters(database_path: Path, **plugin_parameters: Any) -> dict[str, Any]:
@@ -152,7 +152,7 @@ def border_database(tmp_path: Path) -> Path:
     return database_path
 
 
-class TestReadNtcTargets:
+class TestReadBorderNtcs:
     def test_unknown_scenario_raises_and_lists_alternatives(self):
         # Arrange
         expected_message = (
@@ -162,7 +162,7 @@ class TestReadNtcTargets:
 
         # Act & Assert
         with pytest.raises(NtcConfigurationError, match=re.escape(expected_message)):
-            read_ntc_targets(NTC_CSV_PATH, "any_unknown_scenario", [DATABASE_YEAR])
+            read_border_ntcs(NTC_CSV_PATH, "any_unknown_scenario", [DATABASE_YEAR])
 
     def test_unknown_year_raises_and_lists_alternatives(self):
         # Arrange
@@ -174,7 +174,7 @@ class TestReadNtcTargets:
 
         # Act & Assert
         with pytest.raises(NtcConfigurationError, match=re.escape(expected_message)):
-            read_ntc_targets(NTC_CSV_PATH, MARKET_COUPLING, [any_year_missing_from_csv])
+            read_border_ntcs(NTC_CSV_PATH, MARKET_COUPLING, [any_year_missing_from_csv])
 
     def test_missing_file_raises(self, tmp_path: Path):
         # Arrange
@@ -182,25 +182,25 @@ class TestReadNtcTargets:
 
         # Act & Assert
         with pytest.raises(NtcInputFileError):
-            read_ntc_targets(missing_path, "any_scenario", [DATABASE_YEAR])
+            read_border_ntcs(missing_path, "any_scenario", [DATABASE_YEAR])
 
     def test_missing_column_raises(self, tmp_path: Path):
-        # Arrange: the file lacks line_name, export_MW, import_MW and source.
+        # Arrange: the file lacks line_name, export_MW, import_MW and citation.
         csv_path = tmp_path / "any_ntc.csv"
         csv_path.write_text("scenario,year,border\nany_scenario,2040,CH-XX\n")
         expected_message = (
             f"{csv_path} is missing required columns: "
-            "['line_name', 'export_MW', 'import_MW', 'source']"
+            "['line_name', 'export_MW', 'import_MW', 'citation']"
         )
 
         # Act & Assert
         with pytest.raises(NtcInputFileError, match=re.escape(expected_message)):
-            read_ntc_targets(csv_path, "any_scenario", [2040])
+            read_border_ntcs(csv_path, "any_scenario", [2040])
 
     def test_blank_capacity_raises(self, tmp_path: Path):
         # Arrange: import_MW is left blank.
         csv_path = write_ntc_csv(
-            tmp_path, ["any_scenario,2040,CH-XX,XX_X_380--XX_380,470,,any_source\n"]
+            tmp_path, ["any_scenario,2040,CH-XX,XX_X_380--XX_380,470,,any_citation\n"]
         )
         expected_message = (
             f"{csv_path}: CH-XX (XX_X_380--XX_380) has no import_MW in year 2040."
@@ -208,7 +208,7 @@ class TestReadNtcTargets:
 
         # Act & Assert
         with pytest.raises(NtcDataError, match=re.escape(expected_message)):
-            read_ntc_targets(csv_path, "any_scenario", [2040])
+            read_border_ntcs(csv_path, "any_scenario", [2040])
 
     @pytest.mark.parametrize("non_positive_capacity", ["0", "-100"])
     def test_non_positive_capacity_raises(
@@ -217,7 +217,7 @@ class TestReadNtcTargets:
         # Arrange
         csv_path = write_ntc_csv(
             tmp_path,
-            [f"any_scenario,2040,CH-XX,XX_X_380--XX_380,{non_positive_capacity},680,any_source\n"],
+            [f"any_scenario,2040,CH-XX,XX_X_380--XX_380,{non_positive_capacity},680,any_citation\n"],
         )
         expected_message = (
             f"{csv_path}: CH-XX (XX_X_380--XX_380) has export_MW = "
@@ -226,7 +226,7 @@ class TestReadNtcTargets:
 
         # Act & Assert
         with pytest.raises(NtcDataError, match=re.escape(expected_message)):
-            read_ntc_targets(csv_path, "any_scenario", [2040])
+            read_border_ntcs(csv_path, "any_scenario", [2040])
 
 
 class TestShippedNtcCsv:
@@ -238,12 +238,12 @@ class TestShippedNtcCsv:
         expected_capacities = EXPECTED_NTC_MW[(scenario, year)]
 
         # Act
-        targets = read_ntc_targets(NTC_CSV_PATH, scenario, [year])
+        border_ntcs = read_border_ntcs(NTC_CSV_PATH, scenario, [year])
 
         # Assert
         assert {
-            target.line_name: (target.export_mw, target.import_mw)
-            for target in targets
+            border_ntc.line_name: (border_ntc.export_mw, border_ntc.import_mw)
+            for border_ntc in border_ntcs
         } == expected_capacities
 
     @pytest.mark.parametrize("scenario, year", PRINTED_TOTALS_MW)
@@ -252,11 +252,11 @@ class TestShippedNtcCsv:
         expected_export_total, expected_import_total = PRINTED_TOTALS_MW[(scenario, year)]
 
         # Act
-        targets = read_ntc_targets(NTC_CSV_PATH, scenario, [year])
+        border_ntcs = read_border_ntcs(NTC_CSV_PATH, scenario, [year])
 
         # Assert
-        assert sum(target.export_mw for target in targets) == expected_export_total
-        assert sum(target.import_mw for target in targets) == expected_import_total
+        assert sum(border_ntc.export_mw for border_ntc in border_ntcs) == expected_export_total
+        assert sum(border_ntc.import_mw for border_ntc in border_ntcs) == expected_import_total
 
     def test_several_years_return_every_border_once_per_year(self):
         # Arrange
@@ -267,10 +267,10 @@ class TestShippedNtcCsv:
         }
 
         # Act
-        targets = read_ntc_targets(NTC_CSV_PATH, MARKET_COUPLING, CSV_YEARS)
+        border_ntcs = read_border_ntcs(NTC_CSV_PATH, MARKET_COUPLING, CSV_YEARS)
 
         # Assert
-        pairs = [(target.year, target.line_name) for target in targets]
+        pairs = [(border_ntc.year, border_ntc.line_name) for border_ntc in border_ntcs]
         assert sorted(pairs) == sorted(expected_pairs)
 
     def test_every_row_cites_a_source(self):
@@ -278,7 +278,7 @@ class TestShippedNtcCsv:
         ntc_table = pd.read_csv(NTC_CSV_PATH)
 
         # Act
-        citations = ntc_table["source"]
+        citations = ntc_table["citation"]
 
         # Assert
         assert citations.notna().all()
@@ -342,7 +342,7 @@ class TestNexusePlugin:
         # Arrange: a CSV of its own, with values the shipped CSV does not hold.
         csv_path = write_ntc_csv(tmp_path, [
             f"any_scenario,{DATABASE_YEAR},CH-{country},{country}_X_380--{country}_380,"
-            f"{export_mw},{import_mw},any_source\n"
+            f"{export_mw},{import_mw},any_citation\n"
             for country, export_mw, import_mw in [
                 ("AT", 11, 12), ("DE", 21, 22), ("FR", 31, 32), ("IT", 41, 42)
             ]
@@ -609,9 +609,9 @@ class TestNexusePlugin:
             sqlite_scenario(border_database),
         )
 
-        # Act
+        # Act & Assert
         with pytest.raises(NtcDataError):
             sut.run()
 
-        # Assert
+        # Assert: every line keeps its capacities.
         assert read_line_capacities(border_database) == capacities_before

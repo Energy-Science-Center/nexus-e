@@ -1,5 +1,8 @@
 # Copy the scenario database, then set the Swiss border NTCs of the copy.
 # Scenarios and values: src/plugins/update_ntc/ntc_data/ecoplan_bfe_2025_stromabkommen_ntc.csv
+# The copy is kept: it is this playlist's result. To run CentIv on it and then
+# remove it, add centiv and delete_database_copies after update_ntc, as in
+# modules_playlists/add_unit.toml.
 [[modules]]
 name = "copy_database"
 [modules.parameters]

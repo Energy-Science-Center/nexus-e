@@ -1,13 +1,8 @@
 """
 Set the Swiss cross-border transfer capacities (NTC) of a scenario database.
 
-Each Swiss border is modelled as ``CH buses --AC lines-- XX_X_380 --NTC line--
-XX_380``. The AC lines are rated far above the commercial exchange capacity,
-so the single line ``XX_X_380--XX_380`` (``line_type = 'NTC'``) is what limits
-the exchange with country XX. CentIv constrains NTC lines as
-``-rateA2 <= flow <= rateA``, flow positive from the From bus to the To bus.
-With the From bus on the Swiss side, ``rateA`` is the CH export limit and
-``rateA2`` the CH import limit.
+See docs/reference/plugins/update_ntc.md for the border model, the CSV columns
+and the cases the plugin refuses.
 """
 
 from dataclasses import asdict, dataclass, field
@@ -28,22 +23,6 @@ from nexus_e_interface.tables import (
     NetworkConfigInfo,
 )
 
-NTC_CSV_PATH = (
-    Path(__file__).parent / "ntc_data" / "ecoplan_bfe_2025_stromabkommen_ntc.csv"
-)
-REQUIRED_COLUMNS = (
-    "scenario",
-    "year",
-    "border",
-    "line_name",
-    "export_MW",
-    "import_MW",
-    "source",
-)
-CAPACITY_COLUMNS = ("export_MW", "import_MW")
-NTC_LINE_TYPE = "NTC"
-LINE_NAME_SEPARATOR = "--"
-"""Line names read ``<From bus>--<To bus>``."""
 
 
 class NtcUpdateError(Exception):
@@ -61,9 +40,26 @@ class NtcInputFileError(NtcUpdateError):
 class NtcDataError(NtcUpdateError):
     """A value in the NTC CSV or in the scenario database is invalid."""
 
+NTC_CSV_PATH = (
+    Path(__file__).parent / "ntc_data" / "ecoplan_bfe_2025_stromabkommen_ntc.csv"
+)
+REQUIRED_COLUMNS = (
+    "scenario",
+    "year",
+    "border",
+    "line_name",
+    "export_MW",
+    "import_MW",
+    "citation",
+)
+CAPACITY_COLUMNS = ("export_MW", "import_MW")
+NTC_LINE_TYPE = "NTC"
+LINE_NAME_SEPARATOR = "--"
+"""Line names read ``<From bus>--<To bus>``."""
+
 
 @dataclass(frozen=True)
-class NtcTarget:
+class BorderNtc:
     """Capacities, in MW, to write on one border line for one year."""
 
     year: int
@@ -73,9 +69,9 @@ class NtcTarget:
     import_mw: float
 
 
-def read_ntc_targets(
+def read_border_ntcs(
     csv_path: Path, ntc_scenario: str, years: list[int]
-) -> list[NtcTarget]:
+) -> list[BorderNtc]:
     """Return the CSV rows of `ntc_scenario` for `years`, checked.
 
     Raises rather than skips: every requested year must have rows, and every
@@ -90,7 +86,7 @@ def read_ntc_targets(
             f"Available scenarios: {available_scenarios}"
         )
 
-    targets = []
+    border_ntcs = []
     for year in years:
         year_rows = scenario_rows[scenario_rows["year"] == year]
         if year_rows.empty:
@@ -100,8 +96,8 @@ def read_ntc_targets(
                 f"{csv_path}. Available years: {available_years}"
             )
         for _, ntc_row in year_rows.iterrows():
-            targets.append(_to_checked_target(ntc_row, csv_path))
-    return targets
+            border_ntcs.append(_to_checked_border_ntc(ntc_row, csv_path))
+    return border_ntcs
 
 
 def _read_ntc_table(csv_path: Path) -> pd.DataFrame:
@@ -119,7 +115,7 @@ def _read_ntc_table(csv_path: Path) -> pd.DataFrame:
     return ntc_table
 
 
-def _to_checked_target(ntc_row: pd.Series, csv_path: Path) -> NtcTarget:
+def _to_checked_border_ntc(ntc_row: pd.Series, csv_path: Path) -> BorderNtc:
     """Convert one CSV row, raising on a blank or non-positive capacity."""
     for column in CAPACITY_COLUMNS:
         if pd.isna(ntc_row[column]):
@@ -133,7 +129,7 @@ def _to_checked_target(ntc_row: pd.Series, csv_path: Path) -> NtcTarget:
                 f"{column} = {ntc_row[column]} in year {ntc_row['year']}; "
                 f"capacities must be positive."
             )
-    return NtcTarget(
+    return BorderNtc(
         year=int(ntc_row["year"]),
         border=ntc_row["border"],
         line_name=ntc_row["line_name"],
@@ -162,9 +158,9 @@ class Parameters:
 
 
 class NexusePlugin(Plugin):
-    """
-    Writes the Swiss border NTCs of one scenario of the NTC CSV into the
-    database. Run it after copy_database, or name an existing database in
+    """Write the Swiss border NTCs of one scenario of the NTC CSV into the database.
+
+    Run it after copy_database, or name an existing database in
     write_to_database to change it in place.
     """
 
@@ -185,37 +181,39 @@ class NexusePlugin(Plugin):
                 "update, e.g. years = [2030, 2040]."
             )
         # Read and check the CSV now, so a bad file fails before any database work.
-        self.__targets = read_ntc_targets(
+        self.__border_ntcs = read_border_ntcs(
             Path(self.__parameters.ntc_csv_path),
             self.__parameters.ntc_scenario,
             self.__parameters.years,
         )
         self.__data_context = scenario.get_data_context()
-        self.__check_database_is_copy()
+        self.__check_database_may_be_changed()
         self.__engine = self.__create_engine(self.__data_context)
 
     def run(self) -> dict[str, Any]:
-        """Write every target line in one transaction; return no outputs."""
+        """Write the NTC of every border line in one transaction; return no outputs."""
         with Session(self.__engine) as session:
-            network_config_by_year = self.__find_network_configs(session)
-            for target in self.__targets:
+            network_config_by_year = self.__find_network_config_ids(session)
+            for border_ntc in self.__border_ntcs:
                 line = self.__find_border_line(
-                    session, target, network_config_by_year[target.year]
+                    session, border_ntc, network_config_by_year[border_ntc.year]
                 )
-                self.__write_capacities(line, target)
+                self.__write_capacities(line, border_ntc)
             if self.__parameters.dry_run:
                 session.rollback()
                 logging.info(
-                    f"update_ntc dry run: {len(self.__targets)} lines checked, none written."
+                    f"update_ntc dry run: {len(self.__border_ntcs)} lines checked, none written."
                 )
                 return {}
             session.commit()
-        logging.info(f"update_ntc: {len(self.__targets)} lines updated.")
+        logging.info(f"update_ntc: {len(self.__border_ntcs)} lines updated.")
         return {}
 
-    def __check_database_is_copy(self) -> None:
-        """Raise unless copy_database made this database or the playlist names it
-        in write_to_database, so no other database is changed by mistake."""
+    def __check_database_may_be_changed(self) -> None:
+        """Raise unless copy_database made the database or write_to_database names it.
+
+        This keeps the plugin from changing any other database by mistake.
+        """
         database_name = self.__data_context.name
         write_to_database = self.__parameters.write_to_database
         if write_to_database is not None:
@@ -246,7 +244,7 @@ class NexusePlugin(Plugin):
             f"@{data_context.host}:{data_context.port}/{data_context.name}"
         )
 
-    def __find_network_configs(self, session: Session) -> dict[int, int]:
+    def __find_network_config_ids(self, session: Session) -> dict[int, int]:
         """Map each requested year to its one idNetworkConfig."""
         network_config_by_year = {}
         for year in self.__parameters.years:
@@ -266,58 +264,63 @@ class NexusePlugin(Plugin):
 
     @classmethod
     def __find_border_line(
-        cls, session: Session, target: NtcTarget, network_config_id: int
+        cls, session: Session, border_ntc: BorderNtc, network_config_id: int
     ) -> LineData:
-        """Return the one NTC line of `target`, raising if it is missing,
-        ambiguous, not NTC, reversed or shared with another configuration."""
+        """Return the one NTC line of `border_ntc` in the network configuration.
+
+        Raises if the line is missing, ambiguous, not NTC, reversed or shared
+        with another configuration.
+        """
         matching_lines = session.execute(
             select(LineData, BusData.BusName)
             .join(LineConfiguration, LineConfiguration.idLine == LineData.idLine)
             .outerjoin(BusData, BusData.idBus == LineConfiguration.idFromBus)
             .where(
                 LineConfiguration.idNetworkConfig == network_config_id,
-                LineConfiguration.LineName == target.line_name,
+                LineConfiguration.LineName == border_ntc.line_name,
             )
         ).all()
         if len(matching_lines) != 1:
             raise NtcDataError(
-                f"Line '{target.line_name}' ({target.border}) matches "
+                f"Line '{border_ntc.line_name}' ({border_ntc.border}) matches "
                 f"{len(matching_lines)} lines in network configuration "
-                f"{network_config_id} (year {target.year}); expected exactly one."
+                f"{network_config_id} (year {border_ntc.year}); expected exactly one."
             )
         line, from_bus_name = matching_lines[0]
-        cls.__check_line_type(line, target)
-        cls.__check_starts_on_swiss_side(line, from_bus_name, target)
-        cls.__check_not_shared(session, line, target)
+        cls.__check_line_type(line, border_ntc)
+        cls.__check_starts_on_swiss_side(line, from_bus_name, border_ntc)
+        cls.__check_not_shared(session, line, border_ntc)
         return line
 
     @staticmethod
-    def __check_line_type(line: LineData, target: NtcTarget) -> None:
+    def __check_line_type(line: LineData, border_ntc: BorderNtc) -> None:
         if line.line_type != NTC_LINE_TYPE:
             raise NtcDataError(
-                f"idLine {line.idLine} ('{target.line_name}') has line_type "
+                f"idLine {line.idLine} ('{border_ntc.line_name}') has line_type "
                 f"'{line.line_type}', expected '{NTC_LINE_TYPE}'."
             )
 
     @staticmethod
     def __check_starts_on_swiss_side(
-        line: LineData, from_bus_name: str | None, target: NtcTarget
+        line: LineData, from_bus_name: str | None, border_ntc: BorderNtc
     ) -> None:
         """Raise unless the From bus is XX_X_380, so rateA is the CH export."""
-        swiss_border_node = target.line_name.split(LINE_NAME_SEPARATOR)[0]
-        if from_bus_name != swiss_border_node:
+        swiss_side_bus_name = border_ntc.line_name.split(LINE_NAME_SEPARATOR)[0]
+        if from_bus_name != swiss_side_bus_name:
             raise NtcDataError(
-                f"idLine {line.idLine} ('{target.line_name}') starts at bus "
-                f"'{from_bus_name}', expected '{swiss_border_node}'; rateA would "
+                f"idLine {line.idLine} ('{border_ntc.line_name}') starts at bus "
+                f"'{from_bus_name}', expected '{swiss_side_bus_name}'; rateA would "
                 f"not be the CH export limit."
             )
 
     @staticmethod
     def __check_not_shared(
-        session: Session, line: LineData, target: NtcTarget
+        session: Session, line: LineData, border_ntc: BorderNtc
     ) -> None:
-        """Raise if another network configuration uses the line: linedata is
-        keyed by idLine only, so writing it would change that year too."""
+        """Raise if another network configuration uses the line.
+
+        linedata is keyed by idLine only, so writing it would change that year too.
+        """
         sharing_config_ids = session.scalars(
             select(LineConfiguration.idNetworkConfig).where(
                 LineConfiguration.idLine == line.idLine
@@ -325,18 +328,18 @@ class NexusePlugin(Plugin):
         ).all()
         if len(sharing_config_ids) != 1:
             raise NtcDataError(
-                f"idLine {line.idLine} ('{target.line_name}') is used by network "
+                f"idLine {line.idLine} ('{border_ntc.line_name}') is used by network "
                 f"configurations {sorted(sharing_config_ids)}; writing it for "
-                f"year {target.year} would change the others too."
+                f"year {border_ntc.year} would change the others too."
             )
 
     @staticmethod
-    def __write_capacities(line: LineData, target: NtcTarget) -> None:
+    def __write_capacities(line: LineData, border_ntc: BorderNtc) -> None:
         """Set rateA to the CH export and rateA2 to the CH import, in MW."""
         logging.info(
-            f"update_ntc: {target.border} year {target.year} idLine "
-            f"{line.idLine}: export {line.rateA} -> {target.export_mw} MW, "
-            f"import {line.rateA2} -> {target.import_mw} MW"
+            f"update_ntc: {border_ntc.border} year {border_ntc.year} idLine "
+            f"{line.idLine}: export {line.rateA} -> {border_ntc.export_mw} MW, "
+            f"import {line.rateA2} -> {border_ntc.import_mw} MW"
         )
-        line.rateA = target.export_mw
-        line.rateA2 = target.import_mw
+        line.rateA = border_ntc.export_mw
+        line.rateA2 = border_ntc.import_mw

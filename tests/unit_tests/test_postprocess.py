@@ -1,5 +1,6 @@
 import json
 import os
+from pathlib import Path
 import pandas as pd
 import pytest
 import shutil
@@ -305,9 +306,9 @@ class TestSimulationResults():
 
     def test_find_simulated_years_after_entering_the_results_folder(
         self,
-        tmp_path,
+        tmp_path: Path,
         monkeypatch: pytest.MonkeyPatch,
-    ):
+    ) -> None:
         """A relative results path, as euler_run.sbatch passes, must survive the
         os.chdir into the results folder that CentivPostprocess.run() does."""
         # Arrange
@@ -318,13 +319,13 @@ class TestSimulationResults():
         monkeypatch.chdir(relative_results_path)
 
         # Act
-        result = sut.get_simulated_years()
+        simulated_years = sut.get_simulated_years()
 
         # Assert
-        assert result == [2040]
+        assert simulated_years == [2040]
 
 
-    def test_write_a_file_in_a_subfolder_of_the_postprocess_folder(self, tmp_path):
+    def test_write_a_file_in_a_subfolder_of_the_postprocess_folder(self, tmp_path: Path) -> None:
         # Arrange
         sut = postprocess.SimulationResults(results_path=str(tmp_path))
         any_results = pd.DataFrame({"any_column": ["any_value"]})
@@ -350,10 +351,10 @@ class TestSimulationResults():
     )
     def test_write_the_dataframe_index_only_when_asked(
         self,
-        tmp_path,
+        tmp_path: Path,
         index: bool,
         expected_columns: list[str],
-    ):
+    ) -> None:
         """pandas reads an index written without a name back as the column "Unnamed: 0"."""
         # Arrange
         sut = postprocess.SimulationResults(results_path=str(tmp_path))

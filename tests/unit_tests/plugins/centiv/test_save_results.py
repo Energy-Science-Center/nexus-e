@@ -196,7 +196,7 @@ class TestSaveSelectedStats:
     def test_writes_the_figures_of_a_matrix_handover_solve(self, tmp_path: Path) -> None:
         # Arrange
         state = SystemState(1, 1)
-        report = matrix_handover.SolveReport(runtime_s=12.5, barrier_iterations=69, objective=162_000.0)
+        report = matrix_handover.SolveReport(runtime_s=12.5, barrier_iterations=69, objective_value=162_000.0)
 
         # Act
         saveSelectedStats(state, {}, str(tmp_path), RUN_SETTINGS, handover_report=report)
@@ -207,7 +207,7 @@ class TestSaveSelectedStats:
         assert stats["Solver_Status"] == "ok"
         assert float(stats["solve_time"]) == report.runtime_s
         assert int(stats["barrier_iterations"]) == report.barrier_iterations
-        assert float(stats["Objective_Value"]) == report.objective
+        assert float(stats["Objective_Value"]) == report.objective_value
 
     @pytest.mark.requires_gurobi
     def test_writes_the_solve_time_of_a_pyomo_solve(self, tmp_path: Path) -> None:

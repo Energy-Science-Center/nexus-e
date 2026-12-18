@@ -1,3 +1,5 @@
+import re
+
 import numpy as np
 import pytest
 import scipy.sparse
@@ -80,7 +82,7 @@ class TestMatrixHandover:
         pyomo_handover._set_instance(storage_model(), {"symbolic_solver_labels": True})
 
         # Act
-        handover = matrix_handover.build(storage_model())
+        handover = matrix_handover.build(storage_model(), rescale=False)
 
         # Assert: the fingerprint covers every coefficient, bound, sense and the row and column order
         assert handover.gurobi_model.Fingerprint == pyomo_handover._solver_model.Fingerprint
@@ -93,7 +95,7 @@ class TestMatrixHandover:
         by_pyomo.solutions.load_from(optimizer.solve(by_pyomo, symbolic_solver_labels=True))
 
         # Act
-        matrix_handover.solve(by_matrix, BARRIER_OPTIONS)
+        matrix_handover.solve(by_matrix, BARRIER_OPTIONS, rescale=False)
 
         # Assert
         assert value(by_matrix.Cost) == value(by_pyomo.Cost)
@@ -107,7 +109,7 @@ class TestMatrixHandover:
         model = storage_model()
 
         # Act
-        matrix_handover.solve(model, BARRIER_OPTIONS)
+        matrix_handover.solve(model, BARRIER_OPTIONS, rescale=False)
 
         # Assert
         assert model.NotUsed[0].value is None
@@ -117,9 +119,9 @@ class TestMatrixHandover:
         model = storage_model()
         model.TooMuch = Constraint(expr=model.Generation[0] >= 13)
 
-        # Act / Assert
+        # Act & Assert
         with pytest.raises(matrix_handover.SolveNotOptimalError):
-            matrix_handover.solve(model, BARRIER_OPTIONS)
+            matrix_handover.solve(model, BARRIER_OPTIONS, rescale=False)
 
     def test_build_with_fixed_variables_gives_the_model_pyomo_gives(self) -> None:
         # Arrange: hour 0 leaves a limit without variables, hour 2 a two-sided one
@@ -131,7 +133,7 @@ class TestMatrixHandover:
         pyomo_handover._set_instance(by_pyomo, {"symbolic_solver_labels": True})
 
         # Act
-        handover = matrix_handover.build(by_matrix)
+        handover = matrix_handover.build(by_matrix, rescale=False)
 
         # Assert
         assert handover.gurobi_model.Fingerprint == pyomo_handover._solver_model.Fingerprint
@@ -142,7 +144,7 @@ class TestMatrixHandover:
         model.Generation[0].fix(3)
 
         # Act
-        matrix_handover.solve(model, BARRIER_OPTIONS)
+        matrix_handover.solve(model, BARRIER_OPTIONS, rescale=False)
 
         # Assert
         assert model.Generation[0].value == 3
@@ -152,14 +154,14 @@ class TestMatrixHandover:
         model = storage_model()
         model.IsBuilt = Var(within=Binary)
 
-        # Act / Assert
-        with pytest.raises(matrix_handover.HandoverError, match="IsBuilt"):
-            matrix_handover.build(model)
+        # Act & Assert
+        with pytest.raises(matrix_handover.HandoverError, match=re.escape("IsBuilt is not continuous")):
+            matrix_handover.build(model, rescale=False)
 
     def test_rescaled_solve_loads_the_duals_and_cost_of_the_unscaled_solve(self) -> None:
         # Arrange: the duals of this model are unique, its values are not
         unscaled, rescaled = kilowatt_model(), kilowatt_model()
-        matrix_handover.solve(unscaled, BARRIER_OPTIONS)
+        matrix_handover.solve(unscaled, BARRIER_OPTIONS, rescale=False)
 
         # Act
         matrix_handover.solve(rescaled, BARRIER_OPTIONS, rescale=True)
@@ -190,11 +192,11 @@ class TestMatrixHandover:
         handover.gurobi_model.optimize()
 
         # Assert: 162,000 is the cost of kilowatt_model
-        assert handover.gurobi_model.ObjVal / handover.scaling.objective == pytest.approx(162_000, rel=1e-9)
+        assert handover.gurobi_model.ObjVal / handover.scaling.cost_factor == pytest.approx(162_000, rel=1e-9)
 
-    def test_build_without_rescaling_keeps_the_model_unchanged(self) -> None:
+    def test_build_rescales_only_when_asked(self) -> None:
         # Arrange
-        plain = matrix_handover.build(kilowatt_model())
+        plain = matrix_handover.build(kilowatt_model(), rescale=False)
 
         # Act
         rescaled = matrix_handover.build(kilowatt_model(), rescale=True)
@@ -213,7 +215,7 @@ class TestMatrixHandover:
 
         # Assert: in the model's own units also when Gurobi saw the costs rescaled; Crossover is off,
         # so only barrier iterations count
-        assert report.objective == pytest.approx(value(model.Cost), rel=1e-9)
+        assert report.objective_value == pytest.approx(value(model.Cost), rel=1e-9)
         assert report.barrier_iterations > 0
 
     @pytest.mark.parametrize("rescale", [False, True])
@@ -236,12 +238,12 @@ class TestMatrixHandover:
         # Arrange: a first solve gives every row a dual, including the one the re-solve switches off
         by_pyomo, by_matrix = kilowatt_model(), kilowatt_model()
         solve_with_pyomo(by_pyomo)
-        matrix_handover.solve(by_matrix, BARRIER_OPTIONS)
+        matrix_handover.solve(by_matrix, BARRIER_OPTIONS, rescale=False)
         solve_with_pyomo(switch_to_market_stage(by_pyomo))
         switch_to_market_stage(by_matrix)
 
         # Act
-        matrix_handover.solve(by_matrix, BARRIER_OPTIONS)
+        matrix_handover.solve(by_matrix, BARRIER_OPTIONS, rescale=False)
 
         # Assert: Pyomo clears the duals before it loads new ones, so the row switched off has none
         assert {row.name for row in by_matrix.dual} == {row.name for row in by_pyomo.dual}
@@ -257,7 +259,7 @@ class TestFindScaling:
         scaling = matrix_handover.find_scaling(matrix, np.array([500.0, 0.5]), np.array([1.0, 2.0]))
 
         # Assert
-        factors = np.concatenate([scaling.rows, scaling.columns, [scaling.objective]])
+        factors = np.concatenate([scaling.rows, scaling.columns, [scaling.cost_factor]])
         assert np.array_equal(np.log2(factors), np.round(np.log2(factors)))
         scaled = np.abs((scipy.sparse.diags(scaling.rows) @ matrix @ scipy.sparse.diags(scaling.columns)).data)
         assert scaled.max() / scaled.min() < 8
@@ -272,11 +274,11 @@ class TestFindScaling:
 
         # Assert: the median sits within a factor of 2^0.5 of one
         assert abs(np.median(np.log2(right_hand_sides * scaling.rows))) <= 0.5
-        assert abs(np.median(np.log2(costs * scaling.columns * scaling.objective))) <= 0.5
+        assert abs(np.median(np.log2(costs * scaling.columns * scaling.cost_factor))) <= 0.5
 
     def test_leaves_out_a_stored_zero(self) -> None:
-        # Arrange: the same matrix with and without a stored zero in the first row
-        without_zero = scipy.sparse.csr_matrix(np.array([[4.0, 0.0], [0.5, 2.0]]))
+        # Arrange: [[4, 0], [0.5, 2]] with the zero stored; the expected factors are those of the
+        # same matrix without the stored zero
         with_zero = scipy.sparse.csr_matrix(
             (np.array([4.0, 0.0, 0.5, 2.0]), np.array([0, 1, 0, 1]), np.array([0, 2, 4])), shape=(2, 2))
         right_hand_sides, costs = np.array([1.0, 2.0]), np.array([1.0, 1.0])
@@ -285,6 +287,5 @@ class TestFindScaling:
         scaling = matrix_handover.find_scaling(with_zero, right_hand_sides, costs)
 
         # Assert
-        expected = matrix_handover.find_scaling(without_zero, right_hand_sides, costs)
-        assert np.array_equal(scaling.rows, expected.rows)
-        assert np.array_equal(scaling.columns, expected.columns)
+        assert scaling.rows.tolist() == [0.25, 2.0]
+        assert scaling.columns.tolist() == [1.0, 0.25]

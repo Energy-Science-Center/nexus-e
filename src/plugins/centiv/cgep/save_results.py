@@ -610,7 +610,7 @@ def saveSelectedStats(opt, duration_log_dict: dict[str, float], results_folder: 
         solve_stats = {
             "Termination_Condition": str(TerminationCondition.optimal),
             "Solver_Status": str(SolverStatus.ok),
-            "Objective_Value": handover_report.objective,
+            "Objective_Value": handover_report.objective_value,
             "solve_time": handover_report.runtime_s,
             "barrier_iterations": handover_report.barrier_iterations,
         }

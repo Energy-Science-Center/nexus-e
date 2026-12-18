@@ -50,7 +50,7 @@ from .hydro_cascade_setup import (
 from .reserves import Reserves
 from .save_results import SaveResults
 from .save_results import saveVarParDuals, saveSelectedStats, saveMappingFiles, saveFleetCapacityDuals, saveMinLocalGenDuals
-from .system_state import DEFAULT_RESOLVE_SOLVER_OPTIONS, DEFAULT_SOLVER_OPTIONS, SystemState
+from .system_state import DEFAULT_RESOLVE_SOLVER_OPTIONS, DEFAULT_SOLVER_OPTIONS, SystemState, solver_parameters
 
 from . import fleet_capacity
 from . import matrix_handover
@@ -3339,7 +3339,7 @@ class DataImport(object):
         handover_report: matrix_handover.SolveReport | None = None
         if config.matrix_handover:
             handover_report = matrix_handover.solve(
-                opt.model, {"Threads": config.threads, **DEFAULT_SOLVER_OPTIONS, **config.solver_options},
+                opt.model, solver_parameters(config.threads, DEFAULT_SOLVER_OPTIONS, config.solver_options),
                 rescale=config.rescale_matrix)
         else:
             opt.solve_linear(threads=config.threads, options=config.solver_options)
@@ -4045,7 +4045,7 @@ class DataImport(object):
             if config.matrix_handover:
                 handover_report = matrix_handover.solve(
                     opt.model,
-                    {"Threads": config.threads, **DEFAULT_RESOLVE_SOLVER_OPTIONS, **config.resolve_solver_options},
+                    solver_parameters(config.threads, DEFAULT_RESOLVE_SOLVER_OPTIONS, config.resolve_solver_options),
                     rescale=config.rescale_matrix)
             else:
                 opt.solve_linear_LP(threads=config.threads, options=config.resolve_solver_options)

@@ -49,3 +49,26 @@ def test_config_uses_the_default_solver_options_unless_a_study_sets_them():
     config = Config()
     assert config.solver_options == config.resolve_solver_options == {}
     assert Config().solver_options is not config.solver_options
+
+
+class TestSolverParameters:
+    def test_overrides_replace_single_defaults_after_the_thread_count(self) -> None:
+        # Arrange
+        defaults = {"Method": 2, "BarConvTol": 1e-4}
+        overrides = {"BarConvTol": 1e-8}
+
+        # Act
+        parameters = system_state.solver_parameters(4, defaults, overrides)
+
+        # Assert
+        assert parameters == {"Threads": 4, "Method": 2, "BarConvTol": 1e-8}
+
+    def test_without_overrides_gives_the_defaults(self) -> None:
+        # Arrange
+        defaults = {"Method": 2}
+
+        # Act
+        parameters = system_state.solver_parameters(4, defaults, None)
+
+        # Assert
+        assert parameters == {"Threads": 4, "Method": 2}

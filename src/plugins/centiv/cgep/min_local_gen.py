@@ -40,6 +40,8 @@ from typing import Protocol
 from pyomo.core.expr.numvalue import NumericValue
 from pyomo.environ import ConcreteModel, Constraint, value
 
+from .model_year import FULL_YEAR_HOURS
+
 
 class MinLocalGenError(ValueError):
     """Base for every min_local_gen failure. Subclasses ValueError because each
@@ -66,8 +68,6 @@ class FloorAlreadyUnreachable(MinLocalGenError):
 # Day-of-year at which each month starts and ends, for a non-leap year.
 _MONTH_START_DAY = [0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334]
 _MONTH_END_DAY = [31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334, 365]
-
-FULL_YEAR_HOURS = 8760
 
 ALL_TECHNOLOGIES = "all"
 """The min_local_gen_technologies value that means: do not filter by technology."""

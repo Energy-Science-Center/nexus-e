@@ -12,10 +12,10 @@ The constraints are built in `gen_hydro.py`, the fraction is checked by `Config`
 finds the model period that opens 1 October.
 """
 
-DAYS_BEFORE_OCTOBER = 31 + 28 + 31 + 30 + 31 + 30 + 31 + 31 + 30
-"""Days from January to September of the model year, which has 365 days (8760 hours)."""
+from .model_year import HOURS_PER_DAY, day_of_year
 
-HOURS_PER_DAY = 24
+DAYS_BEFORE_OCTOBER = day_of_year(10, 1)
+"""Days from January to September of the model year."""
 
 FIRST_HOUR_OF_OCTOBER = DAYS_BEFORE_OCTOBER * HOURS_PER_DAY
 """Hour of the year, counted from 0, that opens 1 October."""

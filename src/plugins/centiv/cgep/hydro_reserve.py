@@ -19,15 +19,14 @@ from typing import Protocol
 import pandas as pd
 from pyomo.environ import ConcreteModel, Constraint, value
 
+from .model_year import NON_LEAP_CALENDAR_YEAR
+
 MWH_PER_GWH = 1000.0
 
 BINDING_DUAL_THRESHOLD_CHF_PER_MWH = 0.01
 """A period binds when its dual exceeds this (1 Rappen per MWh). The solves use
 barrier without crossover, so duals carry noise of the order of the solver
 tolerance; the threshold separates that noise from a price signal."""
-
-_NON_LEAP_YEAR = 2001
-"""Any non-leap year: the model year has 8760 hours, so labels use 365 days."""
 
 HOURLY_FILE = "HydroReserveDual.csv"
 SUMMARY_FILE = "HydroReserveSummary.csv"
@@ -258,7 +257,7 @@ def hour_label(hour_of_year: int | None) -> str | None:
     """Return 'MM-DD HH:00' on a 365-day calendar, or None when no period binds."""
     if hour_of_year is None:
         return None
-    hour_start = datetime(_NON_LEAP_YEAR, 1, 1) + timedelta(hours=hour_of_year)
+    hour_start = datetime(NON_LEAP_CALENDAR_YEAR, 1, 1) + timedelta(hours=hour_of_year)
     return hour_start.strftime("%m-%d %H:00")
 
 

@@ -17,11 +17,11 @@ from plugins.centiv.cgep.hydro_october_level import (
     OctoberNotSimulated,
     find_first_october_period,
 )
+from plugins.centiv.cgep.model_year import FULL_YEAR_HOURS
 from plugins.centiv.cgep.reserves import Reserves
 from plugins.centiv.cgep.system_state import SystemState
 
 BASE_MVA = 100.0
-HOURS_IN_MODEL_YEAR = 8760
 
 # One unit of each class: a dam and a seasonal pump take part in the cycle, a daily pump does not.
 DAM = 0
@@ -115,7 +115,7 @@ class TestFindFirstOctoberPeriod:
     ) -> None:
         # Arrange
         period_of_hour = ChangeResolution(
-            HOURS_IN_MODEL_YEAR, resolution_in_days
+            FULL_YEAR_HOURS, resolution_in_days
         ).mappingdict
 
         # Act
@@ -128,7 +128,7 @@ class TestFindFirstOctoberPeriod:
         ("timeperiods", "resolution_in_days", "simulated_hours"),
         [
             (168, 1, 168),  # a one-week test run ends long before October
-            (HOURS_IN_MODEL_YEAR, 2, 4392),  # even days 0 to 364 only: day 273 is odd
+            (FULL_YEAR_HOURS, 2, 4392),  # even days 0 to 364 only: day 273 is odd
         ],
     )
     def test_raises_when_october_is_not_simulated(

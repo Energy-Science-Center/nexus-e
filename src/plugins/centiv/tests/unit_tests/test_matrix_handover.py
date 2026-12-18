@@ -215,6 +215,19 @@ class TestMatrixHandover:
         assert rescaled.gurobi_model.Fingerprint != plain.gurobi_model.Fingerprint
 
     @pytest.mark.parametrize("rescale", [False, True])
+    def test_solve_reports_the_cost_of_the_loaded_solution(self, rescale: bool) -> None:
+        # Arrange
+        model = kilowatt_model()
+
+        # Act
+        report = matrix_handover.solve(model, BARRIER_OPTIONS, rescale=rescale)
+
+        # Assert: in the model's own units also when Gurobi saw the costs rescaled; Crossover is off,
+        # so only barrier iterations count
+        assert report.objective == pytest.approx(value(model.Cost), rel=1e-9)
+        assert report.barrier_iterations > 0
+
+    @pytest.mark.parametrize("rescale", [False, True])
     def test_market_resolve_gives_the_cost_and_duals_pyomo_gives(self, rescale: bool) -> None:
         # Arrange: the values of this model are not unique, so they are checked against the rows only
         by_pyomo, by_matrix = switch_to_market_stage(kilowatt_model()), switch_to_market_stage(kilowatt_model())

@@ -25,3 +25,17 @@ class TestHydroLevel:
 
         # Assert
         assert config.hydro_aggregation_level == 0
+
+
+class TestConfig:
+    def test_rescale_without_matrix_handover_raises(self) -> None:
+        # Arrange / Act / Assert
+        with pytest.raises(ValueError, match="matrix_handover"):
+            Config(rescale_matrix=True)
+
+    def test_rescale_with_matrix_handover_is_accepted(self) -> None:
+        # Arrange / Act
+        config = Config(rescale_matrix=True, matrix_handover=True)
+
+        # Assert
+        assert config.rescale_matrix

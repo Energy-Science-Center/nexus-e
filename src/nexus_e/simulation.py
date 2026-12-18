@@ -4,7 +4,7 @@ from datetime import datetime
 import importlib
 import logging
 import os
-from typing import Any, Protocol
+from typing import Protocol
 
 from nexus_e_interface import Plugin, Scenario, DataContext
 
@@ -16,27 +16,6 @@ class Module(Protocol):
 
 
 class UnknownModule(Exception): ...
-
-
-class MissingExcelFiles(Exception): ...
-
-
-MODULES_READING_CENTIV_EXCEL = ("postprocess", "update_investments")
-
-
-def check_centiv_excel_files(playlist: list[config.Module], commons: dict[str, Any]) -> None:
-    """Raise if a module of the playlist reads Excel files that its centiv module does not
-    write. Called before the first module runs, because centiv alone takes hours."""
-    writes_no_excel = any(
-        module.name == "centiv" and {**commons, **module.parameters}.get("export_excel") is False
-        for module in playlist
-    )
-    readers = [module.name for module in playlist if module.name in MODULES_READING_CENTIV_EXCEL]
-    if writes_no_excel and readers:
-        raise MissingExcelFiles(
-            f"centiv has export_excel = false and writes no .xlsx files, but the playlist also runs "
-            f"{readers}, which read them. Either set export_excel = true, or remove {readers} from the "
-            f"playlist. Without postprocess a run has no postprocess tables and no MySQL upload.")
 
 
 class ModuleFactory(ABC):
@@ -87,8 +66,6 @@ class Simulation:
         self.settings = settings
 
     def run(self, module_factory: ModuleFactory):
-        playlist = config.load_playlist(self.settings.modules.playlist_name)
-        check_centiv_excel_files(playlist, self.settings.modules.commons)
         self.settings.modules.commons["execution_date"] = datetime.now().strftime(
             "%Y-%m-%dT%H-%M-%S"
         )
@@ -101,7 +78,7 @@ class Simulation:
         if self.settings.results.create_new_simulation_results_folder:
             self.__setup_results_folder()
 
-        for module_config in playlist:
+        for module_config in config.load_playlist(self.settings.modules.playlist_name):
             logging.info(f"Run module: {module_config}")
             module: Module = module_factory.get_module(module_config)
             logging.info("Module created")

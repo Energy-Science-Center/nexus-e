@@ -3357,7 +3357,8 @@ class DataImport(object):
                 rescale=config.rescale_model_before_solve)
         else:
             opt.solve_linear(threads=config.threads, options=config.solver_options)
-        gc.enable()
+        if config.pause_garbage_collection:
+            gc.enable()
         print('-------------------------------------------------')
 
         if hydrocasc is not None and not config.disable_reserves:
@@ -4063,7 +4064,8 @@ class DataImport(object):
                     rescale=config.rescale_model_before_solve)
             else:
                 opt.solve_linear_LP(threads=config.threads, options=config.resolve_solver_options)
-            gc.enable()
+            if config.pause_garbage_collection:
+                gc.enable()
 
             if hydrocasc is not None and not config.disable_reserves:
                 log_cascade_reserve_diagnostics(hydrocasc)
@@ -5376,7 +5378,13 @@ class CentIvModule(Plugin):
             self.model.close_database()
 
         logging.debug("Starting GetOptimization")
-        self.model.GetOptimization(self.config)
+        collector_was_enabled = gc.isenabled()
+        try:
+            self.model.GetOptimization(self.config)
+        finally:
+            # GetOptimization pauses the collector (pause_garbage_collection); an error must not leave it off.
+            if collector_was_enabled:
+                gc.enable()
         duration_dict['GetOptimization'] = (time.time() - start_time)/60
         logging.debug("GetOptimization took " + str(duration_dict['GetOptimization']) + " minutes")
 

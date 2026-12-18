@@ -1,9 +1,11 @@
+import gc
 import re
+from unittest.mock import Mock
 
 import pytest
 
 # Package import: create_scenario_fast uses relative imports.
-from src.plugins.centiv.cgep.create_scenario_fast import Config, ConventionalHydroOnlyError, ExportSettingsError
+from src.plugins.centiv.cgep.create_scenario_fast import CentIvModule, Config, ConventionalHydroOnlyError, ExportSettingsError
 from src.plugins.centiv.cgep.matrix_handover import SolverSettingsError
 
 INTEGER_SETTINGS = ["continvest_required", "continvestnuclear_required", "contnuclear_required"]
@@ -105,3 +107,44 @@ class TestConfigExportSettings:
         # Act & Assert
         with pytest.raises(ExportSettingsError):
             Config(**export_settings)
+
+
+def centiv_module_whose_optimization(get_optimization: Mock) -> CentIvModule:
+    """Return a CentIvModule without database: every DataImport step is a mock, GetOptimization as given."""
+    centiv_module = CentIvModule.__new__(CentIvModule)
+    centiv_module.config = Config()
+    centiv_module._CentIvModule__data_context = Mock()
+    centiv_module.model = Mock(GetOptimization=get_optimization)
+    return centiv_module
+
+
+class TestRunRestoresGarbageCollection:
+    def test_enables_the_collector_again_after_an_error(self) -> None:
+        # Arrange
+        gc.enable()
+        def pause_then_fail(config: Config) -> None:
+            gc.disable()
+            raise RuntimeError("any error inside the build")
+        sut = centiv_module_whose_optimization(Mock(side_effect=pause_then_fail))
+
+        # Act
+        with pytest.raises(RuntimeError, match="any error inside the build"):
+            sut.run()
+
+        # Assert
+        assert gc.isenabled()
+
+    def test_leaves_a_collector_that_was_off_off(self) -> None:
+        # Arrange
+        gc.disable()
+        sut = centiv_module_whose_optimization(Mock())
+
+        # Act
+        try:
+            sut.run()
+            collector_enabled = gc.isenabled()
+        finally:
+            gc.enable()
+
+        # Assert
+        assert not collector_enabled

@@ -20,12 +20,9 @@ from nexus_e_interface.tables import (
     GenData,
     ProfileData,
 )
-from src.plugins.fix_installed_capacity.capacity_requests import REQUIRED_COLUMNS
-from src.plugins.fix_installed_capacity.errors import (
+from plugins.fix_installed_capacity.capacity_requests import REQUIRED_COLUMNS, CapacityDataError
+from plugins.fix_installed_capacity.nexus_e_plugin import (
     CapacityConfigurationError,
-    CapacityDataError,
-)
-from src.plugins.fix_installed_capacity.nexus_e_plugin import (
     REPORT_FILE_NAME,
     NexusePlugin,
     scale_time_series,
@@ -35,7 +32,7 @@ CONFIG_ID_BY_YEAR = {2030: 3, 2040: 4}
 SWISS_BUS_ID = 1
 TIME_SERIES = [1.0, 2.0]
 SHARED_PV_PROFILE_ID = 11
-"""Used by pv_a in both years, as in the database for configs 3, 4 and 5."""
+"""Used by pv_a in both years: a database may share one profile across years."""
 PV_B_PROFILE_ID = 12
 DAM_INFLOW_PROFILE_ID = 13
 CSV_HEADER = ",".join(REQUIRED_COLUMNS) + "\n"

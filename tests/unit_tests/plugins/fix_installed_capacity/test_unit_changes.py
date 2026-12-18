@@ -4,13 +4,13 @@ import re
 
 import pytest
 
-from src.plugins.fix_installed_capacity.capacity_requests import (
+from plugins.fix_installed_capacity.capacity_requests import (
+    CapacityDataError,
     CapacityRequest,
     UnitByName,
     UnitsByTechnology,
 )
-from src.plugins.fix_installed_capacity.errors import CapacityDataError
-from src.plugins.fix_installed_capacity.unit_changes import (
+from plugins.fix_installed_capacity.unit_changes import (
     GeneratorUnit,
     check_no_unit_selected_twice,
     compute_unit_changes,
@@ -62,10 +62,10 @@ class TestSelectUnits:
         )
 
         # Act
-        selected = select_units(request, [swiss_pv, german_pv, swiss_wind])
+        selected_units = select_units(request, [swiss_pv, german_pv, swiss_wind])
 
         # Assert
-        assert selected == [swiss_pv]
+        assert selected_units == [swiss_pv]
 
     def test_selects_by_name(self):
         # Arrange
@@ -77,10 +77,10 @@ class TestSelectUnits:
         )
 
         # Act
-        selected = select_units(request, [unit_a, unit_b])
+        selected_units = select_units(request, [unit_a, unit_b])
 
         # Assert
-        assert selected == [unit_b]
+        assert selected_units == [unit_b]
 
     def test_raises_when_no_unit_matches(self):
         # Arrange

@@ -24,8 +24,12 @@ from nexus_e_interface.tables import (
     ProfileData,
 )
 
-from .capacity_requests import CapacityRequest, read_capacity_requests
-from .errors import CapacityConfigurationError, CapacityDataError
+from .capacity_requests import (
+    CapacityDataError,
+    CapacityRequest,
+    FixInstalledCapacityError,
+    read_capacity_requests,
+)
 from .unit_changes import (
     GeneratorUnit,
     UnitChange,
@@ -39,6 +43,10 @@ PROFILE_NAME_SUFFIX = "_fix"
 """A scaled profile is named <original profile name>_fix<year>."""
 EXISTING_UNIT = 0
 """CandidateUnit value of a unit CentIv cannot build."""
+
+
+class CapacityConfigurationError(FixInstalledCapacityError):
+    """A plugin parameter is missing, or the database is not a copy."""
 
 
 @dataclass
@@ -91,10 +99,10 @@ class UnitChangeReportRow:
 
 
 class NexusePlugin(Plugin):
-    """
-    Writes the capacities of the capacities CSV into the database and reports
-    every change in InstalledCapacityChanges.csv. Run it after copy_database,
-    or name an existing database in write_to_database to change it in place.
+    """Write the capacities CSV into the database and report each change.
+
+    The report is InstalledCapacityChanges.csv. Run it after copy_database, or name an
+    existing database in write_to_database to change it in place.
     """
 
     @classmethod
@@ -115,7 +123,7 @@ class NexusePlugin(Plugin):
         # Read and check the CSV now, so a bad file fails before any database work.
         self.__requests = read_capacity_requests(Path(self.__parameters.capacities_file))
         self.__data_context = scenario.get_data_context()
-        self.__check_database_is_copy()
+        self.__check_database_may_be_changed()
         self.__engine = self.__create_engine(self.__data_context)
 
     def run(self) -> dict[str, Any]:
@@ -143,9 +151,11 @@ class NexusePlugin(Plugin):
         )
         return {}
 
-    def __check_database_is_copy(self) -> None:
-        """Raise unless copy_database made this database or the playlist names it
-        in write_to_database, so no other database is changed by mistake."""
+    def __check_database_may_be_changed(self) -> None:
+        """Raise unless copy_database made the database or write_to_database names it.
+
+        This keeps the plugin from changing any other database by mistake.
+        """
         database_name = self.__data_context.name
         write_to_database = self.__parameters.write_to_database
         if write_to_database is not None:
@@ -179,22 +189,22 @@ class NexusePlugin(Plugin):
     def __compute_all_changes(self, session: Session) -> list[UnitChange]:
         """Select every request's units and compute their changes."""
         units_by_year = {
-            year: self.__read_units(session, self.__find_gen_config(session, year))
+            year: self.__read_units(session, self.__find_gen_config_id(session, year))
             for year in sorted({request.year for request in self.__requests})
         }
-        selections = [
+        request_units = [
             (request, select_units(request, units_by_year[request.year]))
             for request in self.__requests
         ]
-        check_no_unit_selected_twice(selections)
+        check_no_unit_selected_twice(request_units)
         unit_changes = []
-        for request, units in selections:
+        for request, units in request_units:
             request_changes = compute_unit_changes(request, units)
             _log_request(request, request_changes)
             unit_changes.extend(request_changes)
         return unit_changes
 
-    def __find_gen_config(self, session: Session, year: int) -> int:
+    def __find_gen_config_id(self, session: Session, year: int) -> int:
         """Return the one idGenConfig of `year`."""
         matching_config_ids = session.scalars(
             select(GenConfigInfo.idGenConfig).where(GenConfigInfo.year == year)
@@ -225,8 +235,11 @@ class NexusePlugin(Plugin):
     def __insert_scaled_profiles(
         session: Session, unit_changes: list[UnitChange]
     ) -> dict[tuple[int, int], int]:
-        """Insert one scaled profile per original profile and year; return the new
-        idProfile by (original idProfile, year). Other units keep the original."""
+        """Insert one scaled profile per original profile and year.
+
+        Return the new idProfile by (original idProfile, year). Other units keep
+        the original.
+        """
         scaled_profile_ids: dict[tuple[int, int], int] = {}
         for scaled_profile in plan_scaled_profiles(unit_changes):
             original_profile = session.get(ProfileData, scaled_profile.original_profile_id)
@@ -297,8 +310,10 @@ def _to_generator_unit(
 
 
 def plan_scaled_profiles(unit_changes: list[UnitChange]) -> list[ScaledProfile]:
-    """Return one scaled profile per (original profile, year), raising if two
-    requests of that year need the profile scaled by different factors."""
+    """Return one scaled profile per (original profile, year).
+
+    Raises if two requests of that year need the profile scaled by different factors.
+    """
     scaled_profile_by_key: dict[tuple[int, int], ScaledProfile] = {}
     for unit_change in unit_changes:
         if unit_change.profile_factor is None:

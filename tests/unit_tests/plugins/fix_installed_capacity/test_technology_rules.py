@@ -2,7 +2,7 @@
 
 import pytest
 
-from src.plugins.fix_installed_capacity.technology_rules import is_daily_pump
+from plugins.fix_installed_capacity.technology_rules import is_daily_pump
 
 
 class TestIsDailyPump:

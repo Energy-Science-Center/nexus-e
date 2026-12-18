@@ -5,14 +5,15 @@ import re
 
 import pytest
 
-from src.plugins.fix_installed_capacity.capacity_requests import (
+from plugins.fix_installed_capacity.capacity_requests import (
+    CapacityDataError,
+    CapacityFileError,
     REQUIRED_COLUMNS,
     CapacityRequest,
     UnitByName,
     UnitsByTechnology,
     read_capacity_requests,
 )
-from src.plugins.fix_installed_capacity.errors import CapacityDataError, CapacityFileError
 
 CSV_HEADER = ",".join(REQUIRED_COLUMNS) + "\n"
 EXAMPLE_CSV_PATH = (
@@ -95,7 +96,7 @@ class TestReadCapacityRequests:
             read_capacity_requests(csv_path)
 
     @pytest.mark.parametrize(
-        ("row", "message_end"),
+        ("csv_row", "message_end"),
         [
             ("2040,unit_a,CH,,1,,any source\n",
              "give either GenName, or both Country and Technology; "
@@ -114,9 +115,9 @@ class TestReadCapacityRequests:
             ("2040,unit_a,,,1,nan,any source\n", "Emax_MWh 'nan' is not a finite number."),
         ],
     )
-    def test_raises_on_malformed_row(self, tmp_path, row, message_end):
+    def test_raises_on_malformed_row(self, tmp_path, csv_row, message_end):
         # Arrange
-        csv_path = write_capacities_csv(tmp_path, [row])
+        csv_path = write_capacities_csv(tmp_path, [csv_row])
 
         # Act & Assert
         with pytest.raises(
@@ -125,15 +126,15 @@ class TestReadCapacityRequests:
             read_capacity_requests(csv_path)
 
     @pytest.mark.parametrize(
-        ("row", "message_end"),
+        ("csv_row", "message_end"),
         [
             ("2040,unit_a,,,-1,,any source\n", "capacity_MW is -1.0; it must be 0 or more."),
             ("2040,unit_a,,,1,-5,any source\n", "Emax_MWh is -5.0; it must be 0 or more."),
         ],
     )
-    def test_raises_on_negative_value(self, tmp_path, row, message_end):
+    def test_raises_on_negative_value(self, tmp_path, csv_row, message_end):
         # Arrange
-        csv_path = write_capacities_csv(tmp_path, [row])
+        csv_path = write_capacities_csv(tmp_path, [csv_row])
 
         # Act & Assert
         with pytest.raises(

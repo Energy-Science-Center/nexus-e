@@ -6,7 +6,18 @@ from pathlib import Path
 
 import pandas as pd
 
-from .errors import CapacityDataError, CapacityFileError
+
+
+class FixInstalledCapacityError(Exception):
+    """Base class of every error raised by fix_installed_capacity."""
+
+
+class CapacityFileError(FixInstalledCapacityError):
+    """The capacities CSV, one of its columns, or a row's shape is invalid."""
+
+
+class CapacityDataError(FixInstalledCapacityError):
+    """A value cannot be applied to the units of the database."""
 
 REQUIRED_COLUMNS = (
     "year",
@@ -23,7 +34,7 @@ FIRST_DATA_LINE = 2
 
 @dataclass(frozen=True)
 class UnitByName:
-    """Selects the one unit named gen_name (genconfiguration.GenName) in its year."""
+    """Selects every unit named gen_name (genconfiguration.GenName) in its year."""
 
     gen_name: str
 

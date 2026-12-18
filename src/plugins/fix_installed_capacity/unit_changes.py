@@ -7,8 +7,7 @@ selects, candidates included: every unit is scaled by f = capacity / total Pmax.
 from collections.abc import Iterable
 from dataclasses import dataclass
 
-from .capacity_requests import CapacityRequest, UnitByName, UnitsByTechnology
-from .errors import CapacityDataError
+from .capacity_requests import CapacityDataError, CapacityRequest, UnitByName, UnitsByTechnology
 from .technology_rules import (
     PUMPED_HYDRO_TECHNOLOGIES,
     RULE_BY_TECHNOLOGY,
@@ -72,11 +71,11 @@ def select_units(
 
 
 def check_no_unit_selected_twice(
-    selections: Iterable[tuple[CapacityRequest, list[GeneratorUnit]]],
+    request_units: Iterable[tuple[CapacityRequest, list[GeneratorUnit]]],
 ) -> None:
     """Raise if two requests select the same unit, as their factors would clash."""
     request_by_unit: dict[tuple[int, int, int], CapacityRequest] = {}
-    for request, units in selections:
+    for request, units in request_units:
         for unit in units:
             unit_key = (unit.gen_config_id, unit.bus_id, unit.gen_id)
             if unit_key in request_by_unit:
@@ -90,22 +89,24 @@ def check_no_unit_selected_twice(
 def compute_unit_changes(
     request: CapacityRequest, units: list[GeneratorUnit]
 ) -> list[UnitChange]:
-    """Return the new values of every selected unit, raising where the request
-    cannot be applied without changing what CentIv models."""
+    """Return the new values of every selected unit.
+
+    Raises where the request cannot be applied without changing what CentIv models.
+    """
     rule = _shared_rule(request, units)
-    power_factor = _power_factor(request, units, rule)
-    energy_factor_by_unit = _energy_factors(request, units, rule, power_factor)
-    profile_factor = _profile_factor(request, units, rule, power_factor)
+    pmax_factor = _pmax_scale_factor(request, units, rule)
+    emax_factor_by_unit = _emax_scale_factors(request, units, rule, pmax_factor)
+    profile_factor = _profile_factor(request, units, rule, pmax_factor)
     unit_changes = []
     for unit in units:
-        energy_factor = energy_factor_by_unit.get(unit.gen_name)
+        emax_factor = emax_factor_by_unit.get(unit.gen_name)
         unit_change = UnitChange(
             request=request,
             unit=unit,
-            pmax_mw=unit.pmax_mw * power_factor,
-            pmin_mw=_scaled(unit.pmin_mw, power_factor),
-            emax_mwh=_scaled(unit.emax_mwh, energy_factor),
-            emin_mwh=_scaled(unit.emin_mwh, energy_factor),
+            pmax_mw=unit.pmax_mw * pmax_factor,
+            pmin_mw=_scaled(unit.pmin_mw, pmax_factor),
+            emax_mwh=_scaled(unit.emax_mwh, emax_factor),
+            emin_mwh=_scaled(unit.emin_mwh, emax_factor),
             profile_factor=None if unit.profile_id is None else profile_factor,
         )
         _check_daily_class_kept(unit, unit_change)
@@ -137,7 +138,7 @@ def _shared_rule(request: CapacityRequest, units: list[GeneratorUnit]) -> Capaci
     return rule
 
 
-def _power_factor(
+def _pmax_scale_factor(
     request: CapacityRequest, units: list[GeneratorUnit], rule: CapacityRule
 ) -> float:
     """Return f = requested capacity / current total Pmax of the selection."""
@@ -155,11 +156,11 @@ def _power_factor(
     return request.capacity_mw / current_total_mw
 
 
-def _energy_factors(
+def _emax_scale_factors(
     request: CapacityRequest,
     units: list[GeneratorUnit],
     rule: CapacityRule,
-    power_factor: float,
+    pmax_factor: float,
 ) -> dict[str, float]:
     """Return each storage unit's Emax factor, by GenName; empty for other rules.
 
@@ -175,17 +176,17 @@ def _energy_factors(
     _check_storage_units(request, units)
     daily_pumps = [unit for unit in units if unit.is_daily_pump]
     other_storage = [unit for unit in units if not unit.is_daily_pump]
-    energy_factor_by_unit = {unit.gen_name: power_factor for unit in daily_pumps}
+    emax_factor_by_unit = {unit.gen_name: pmax_factor for unit in daily_pumps}
     if not other_storage:
         if request.emax_mwh is not None:
             raise CapacityDataError(
                 f"{request.label}: Emax_MWh must be empty, as every selected unit "
                 f"is a daily pump and keeps its storage hours."
             )
-        return energy_factor_by_unit
+        return emax_factor_by_unit
     if request.emax_mwh is None:
         raise CapacityDataError(f"{request.label}: Emax_MWh is required for storage units.")
-    daily_pump_emax_mwh = sum(unit.emax_mwh * power_factor for unit in daily_pumps)
+    daily_pump_emax_mwh = sum(unit.emax_mwh * pmax_factor for unit in daily_pumps)
     remaining_emax_mwh = request.emax_mwh - daily_pump_emax_mwh
     if remaining_emax_mwh < 0:
         raise CapacityDataError(
@@ -198,9 +199,9 @@ def _energy_factors(
             f"{request.label}: the storage units other than daily pumps hold "
             f"{current_other_emax_mwh} MWh, so Emax_MWh cannot be spread over them."
         )
-    energy_factor = remaining_emax_mwh / current_other_emax_mwh
-    energy_factor_by_unit.update({unit.gen_name: energy_factor for unit in other_storage})
-    return energy_factor_by_unit
+    emax_factor = remaining_emax_mwh / current_other_emax_mwh
+    emax_factor_by_unit.update({unit.gen_name: emax_factor for unit in other_storage})
+    return emax_factor_by_unit
 
 
 def _check_storage_units(request: CapacityRequest, units: list[GeneratorUnit]) -> None:
@@ -221,7 +222,7 @@ def _profile_factor(
     request: CapacityRequest,
     units: list[GeneratorUnit],
     rule: CapacityRule,
-    power_factor: float,
+    pmax_factor: float,
 ) -> float | None:
     """Return the factor for the profile copies, or None if profiles stay as they are.
 
@@ -235,9 +236,9 @@ def _profile_factor(
                 f"{request.label}: units {units_without_profile} have no profile, "
                 f"so their production cannot be scaled."
             )
-        return power_factor
+        return pmax_factor
     if rule is CapacityRule.HYDRO_STORAGE:
-        return 1 / power_factor
+        return 1 / pmax_factor
     return None
 
 

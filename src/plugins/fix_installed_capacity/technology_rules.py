@@ -16,6 +16,7 @@ class CapacityRule(Enum):
     HYDRO_STORAGE = "dam and pump: hourly inflow is Pmax x inflow capacity factor"
     BATTERY = "battery: Pmin < 0 is the charge power"
     DISPATCHABLE = "thermal and nuclear: Pmin is the minimum stable output"
+    # NET: negative-emission technologies (DAC, direct air capture); P2X: power-to-X.
     UNSUPPORTED = "NET and P2X: the size is -Pmin, not Pmax"
 
 
@@ -58,11 +59,14 @@ STORAGE_RULES = (CapacityRule.HYDRO_STORAGE, CapacityRule.BATTERY)
 
 DAILY_PUMP_COUNTRY = "CH"
 DAILY_PUMP_MAX_STORAGE_HOURS = 48.0
-"""CentIv models a Swiss pumped-storage unit with Emax / Pmax below this many
-hours as a daily pump, with its own formulation (create_scenario_fast.py)."""
+"""With hydro_aggregation_level < 0 (the default), CentIv models a Swiss pumped-storage
+unit with Emax / Pmax below this many hours as a daily pump, with its own formulation
+(create_scenario_fast.py). The detailed hydro model (level >= 0) has no daily class."""
 
 
-def is_daily_pump(country: str, technology: str, emax_mwh: float, pmax_mw: float) -> bool:
+def is_daily_pump(
+    country: str | None, technology: str | None, emax_mwh: float, pmax_mw: float
+) -> bool:
     """Return whether CentIv puts this unit in its daily pumped-storage class."""
     return (
         country == DAILY_PUMP_COUNTRY

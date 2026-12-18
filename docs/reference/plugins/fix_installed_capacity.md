@@ -18,7 +18,7 @@ One row per selection and year, in the format of
 | Column | Meaning |
 |---|---|
 | `year` | Year of the generator configuration (`genconfiginfo.year`) |
-| `GenName` | One unit, by its name in `genconfiguration.GenName`; leave `Country` and `Technology` empty |
+| `GenName` | Every unit with this name in `genconfiguration.GenName`; leave `Country` and `Technology` empty |
 | `Country`, `Technology` | Every unit of a technology in a country; leave `GenName` empty |
 | `capacity_MW` | Total Pmax of the selection, 0 or more |
 | `Emax_MWh` | Total storage of the selection: required for storage, empty otherwise |
@@ -36,13 +36,15 @@ so each unit is scaled by f = `capacity_MW` / current total Pmax.
 | Dam, pump | Pmax, Pmin (pump power) x f; a scaled profile: the inflow profile / f, so the water stays the same; Emax, Emin by the storage rule |
 | Battery | Pmax, Pmin (charge power) x f; Emax, Emin by the storage rule |
 | Thermal, nuclear | Pmax, Pmin x f |
-| NET, P2X | Not supported: the plugin raises |
+| NET (negative-emission technologies, e.g. DAC), P2X (power-to-X, e.g. P2G2P) | Not supported: the plugin raises |
 
 Storage rule: Swiss daily pumps (Emax / Pmax below 48 h) keep their storage
 hours. The rest of `Emax_MWh` is spread pro rata over the other storage units'
 current Emax. Emin scales with each unit's Emax; E_ini, a fraction, is kept. A
 selection of daily pumps only takes no `Emax_MWh`. A pump that would cross 48 h
-raises, since CentIv would model it in another class.
+raises, since CentIv would model it in another class. CentIv has this daily
+class only with `hydro_aggregation_level < 0` (the default); the plugin applies
+the rule whatever the CentIv setting.
 
 A profile is never edited in place: other years and units may share it. The
 plugin inserts a scaled profile named `<name>_fix<year>` and points the fixed
@@ -67,5 +69,11 @@ changed unit with its Pmax, Pmin, Emax, Emin and idProfile before and after. Wit
             - NexusePlugin
             - Parameters
             - UnitChangeReportRow
+            - CapacityConfigurationError
 
-::: src.plugins.fix_installed_capacity.errors
+::: src.plugins.fix_installed_capacity.capacity_requests
+    options:
+        members:
+            - FixInstalledCapacityError
+            - CapacityFileError
+            - CapacityDataError

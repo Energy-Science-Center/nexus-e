@@ -119,3 +119,63 @@ class TestPlainFrame:
         assert written.columns[0] == "hour"
         assert list(written["hour"]) == [0, 1, 2]
         assert list(written["plant_a"]) == [1.0, 2.0, 3.0]
+
+
+class TestExcelOrParquet:
+    def test_writes_only_the_workbook_when_excel_is_exported(self, tmp_path: Path) -> None:
+        # Arrange
+        capacity_by_technology = pd.DataFrame({"Pmax": [10.5, 20.5]},
+                                              index=pd.Index(["any_tech_a", "any_tech_b"], name="Technology"))
+        sut = SaveResults(str(tmp_path), export_excel=True)
+
+        # Act
+        sut.saveExcelOrParquet(capacity_by_technology, "any_table", "any_sheet")
+
+        # Assert
+        assert [path.name for path in tmp_path.iterdir()] == ["any_table.xlsx"]
+        workbook = pd.read_excel(tmp_path / "any_table.xlsx", sheet_name="any_sheet", index_col=0)
+        pd.testing.assert_frame_equal(workbook, capacity_by_technology)
+
+    def test_writes_only_the_parquet_with_its_index_first_when_excel_is_not_exported(self, tmp_path: Path) -> None:
+        """The index holds the technology, so a parquet without it would lose the row names."""
+        # Arrange
+        capacity_by_technology = pd.DataFrame({"Pmax": [10.5, 20.5]},
+                                              index=pd.Index(["any_tech_a", "any_tech_b"], name="Technology"))
+        sut = SaveResults(str(tmp_path), export_excel=False)
+
+        # Act
+        sut.saveExcelOrParquet(capacity_by_technology, "any_table", "any_sheet")
+
+        # Assert
+        assert [path.name for path in tmp_path.iterdir()] == ["any_table.parquet"]
+        parquet = pd.read_parquet(tmp_path / "any_table.parquet")
+        pd.testing.assert_frame_equal(parquet, capacity_by_technology.reset_index())
+
+    def test_accepts_the_integer_column_headers_of_the_nodal_tables(self, tmp_path: Path) -> None:
+        """CentIv heads nodal and branch columns with the integer model id, which parquet refuses."""
+        # Arrange
+        flow_by_line = pd.DataFrame({273: [1.5, -2.5], 274: [0.0, 4.0]})
+        sut = SaveResults(str(tmp_path), export_excel=False)
+
+        # Act
+        sut.saveExcelOrParquet(flow_by_line, "any_table", "any_sheet")
+
+        # Assert
+        parquet = pd.read_parquet(tmp_path / "any_table.parquet")
+        assert list(parquet.columns) == ["index", "273", "274"]
+        assert list(parquet["273"]) == [1.5, -2.5]
+
+    def test_repeated_column_names_get_the_endings_read_excel_gives(self, tmp_path: Path) -> None:
+        """The monthly storage tables have two columns named 0, which parquet refuses."""
+        # Arrange
+        level_by_month = pd.concat([pd.DataFrame(["Jan", "Feb"]), pd.DataFrame([7.5, 8.5])], axis=1)
+
+        # Act
+        SaveResults(str(tmp_path), export_excel=False).saveExcelOrParquet(level_by_month, "any_table")
+        SaveResults(str(tmp_path), export_excel=True).saveExcelOrParquet(level_by_month, "any_table")
+
+        # Assert
+        parquet = pd.read_parquet(tmp_path / "any_table.parquet")
+        workbook = pd.read_excel(tmp_path / "any_table.xlsx")
+        assert list(parquet.columns[1:]) == [str(name) for name in workbook.columns[1:]]
+        assert parquet.iloc[:, 1:].to_numpy().tolist() == workbook.iloc[:, 1:].to_numpy().tolist()

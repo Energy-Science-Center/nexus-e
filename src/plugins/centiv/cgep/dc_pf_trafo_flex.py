@@ -1,16 +1,23 @@
+from collections.abc import Iterable, Mapping
+
 from pyomo.environ import *
 import numpy as np
 import math 
 
 from .target_constraint import target_inequality
-from pyomo.core.expr.numvalue import NumericValue
+from .row_limits import between
 
 
-def between(lower: float, body: NumericValue, upper: float) -> tuple:
-    """Return the Pyomo row lower <= body <= upper, or body == lower when both limits are equal.
-
-    A chained inequality gives the same row, but Pyomo 5.6.1 then reads the call stack for every row."""
-    return (lower, body) if lower == upper else (lower, body, upper)
+def per_unit_by_hour(
+    power_MW: Mapping[int, Mapping[int, float]], bus_ids: Iterable[int], n_hours: int, baseMVA: float,
+) -> dict[int, dict[int, float]]:
+    """Return {bus: {hour: power per unit}} for set_flexibility; a bus without a profile gets zeros."""
+    no_load = dict.fromkeys(range(n_hours), 0)
+    by_bus = {}
+    for bus_id in bus_ids:
+        profile = power_MW.get(bus_id, no_load)
+        by_bus[bus_id] = {hour: profile[hour] / baseMVA for hour in range(n_hours)}
+    return by_bus
 
 
 class DC_PowerFlow_TrafoFlex(object):

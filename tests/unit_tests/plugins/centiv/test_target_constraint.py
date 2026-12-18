@@ -12,11 +12,11 @@ import re
 import pytest
 from pyomo.environ import ConcreteModel, Constraint, NonNegativeReals, Param, Set, Var
 
-from src.plugins.centiv.cgep.dc_pf_trafo_flex import DC_PowerFlow_TrafoFlex
-from src.plugins.centiv.cgep.dc_pf_trafo_flex_expansion import (
+from plugins.centiv.cgep.dc_pf_trafo_flex import DC_PowerFlow_TrafoFlex
+from plugins.centiv.cgep.dc_pf_trafo_flex_expansion import (
     DC_PowerFlow_TrafoFlex_Expansion,
 )
-from src.plugins.centiv.cgep.target_constraint import (
+from plugins.centiv.cgep.target_constraint import (
     TargetUnreachable,
     target_inequality,
 )

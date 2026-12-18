@@ -12,16 +12,16 @@ import pytest
 from pyomo.core.expr.current import identify_variables
 from pyomo.environ import ConcreteModel, Objective, SolverFactory, maximize, value
 
-from change_timeperiod_resolution import ChangeResolution
-from gen_hydro import HydroGenerators
-from hydro_october_level import (
+from plugins.centiv.cgep.change_timeperiod_resolution import ChangeResolution
+from plugins.centiv.cgep.gen_hydro import HydroGenerators
+from plugins.centiv.cgep.hydro_october_level import (
     InvalidOctoberLevelFraction,
     OctoberNotSimulated,
     check_october_level_fraction,
     find_first_october_period,
 )
-from reserves import Reserves
-from system_state import SystemState
+from plugins.centiv.cgep.reserves import Reserves
+from plugins.centiv.cgep.system_state import SystemState
 
 BASE_MVA = 100.0
 HOURS_IN_MODEL_YEAR = 8760
@@ -39,8 +39,6 @@ START_SHARE = 0.5
 NUM_PERIODS = 4
 LAST_PERIOD = NUM_PERIODS - 1
 FIRST_OCTOBER_PERIOD = 2
-
-GUROBI_AVAILABLE = SolverFactory("gurobi").available(exception_flag=False)
 
 
 def build_hydro_model(
@@ -357,7 +355,7 @@ class TestHydroGeneratorsLaterPeriods:
         assert storage_variables_in(row) == expected_storage
 
 
-@pytest.mark.skipif(not GUROBI_AVAILABLE, reason="needs Gurobi")
+@pytest.mark.requires_gurobi
 class TestOctoberCycleSolve:
     def test_cycle_turns_all_inflow_into_generation_and_holds_the_october_level(
         self,
@@ -373,7 +371,7 @@ class TestOctoberCycleSolve:
         )
 
         # Act
-        SolverFactory("gurobi").solve(model)
+        SolverFactory("gurobi_direct").solve(model)
 
         # Assert
         assert value(model.SoC[DAM, FIRST_OCTOBER_PERIOD - 1]) == pytest.approx(

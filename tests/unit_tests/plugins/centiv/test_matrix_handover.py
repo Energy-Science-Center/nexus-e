@@ -1,4 +1,5 @@
 import gurobipy
+
 import numpy as np
 import pytest
 import scipy.sparse
@@ -8,7 +9,7 @@ from pyomo.environ import (
 from pyomo.opt import SolverFactory
 from pyomo.solvers.plugins.solvers.gurobi_direct import GurobiDirect
 
-from src.plugins.centiv.cgep import matrix_handover
+import plugins.centiv.cgep.matrix_handover as matrix_handover
 
 BARRIER_OPTIONS = {"Method": 2, "Crossover": 0, "BarConvTol": 1e-8, "Threads": 1}
 
@@ -73,6 +74,7 @@ def largest_row_violation(model: ConcreteModel) -> float:
     return max(violations)
 
 
+@pytest.mark.requires_gurobi
 class TestMatrixHandover:
     def test_build_gives_the_model_pyomo_gives(self) -> None:
         # Arrange

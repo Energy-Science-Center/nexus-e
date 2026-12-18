@@ -15,9 +15,9 @@ import pytest
 from pyomo.environ import ConcreteModel, Objective, SolverFactory, minimize, value
 from pyomo.repn.standard_repn import generate_standard_repn
 
-from change_timeperiod_resolution import ChangeResolution
-from gen_hydro import HydroGenerators
-from hydro_reserve import (
+from plugins.centiv.cgep.change_timeperiod_resolution import ChangeResolution
+from plugins.centiv.cgep.gen_hydro import HydroGenerators
+from plugins.centiv.cgep.hydro_reserve import (
     BINDING_DUAL_THRESHOLD_CHF_PER_MWH,
     HOURLY_FILE,
     SUMMARY_FILE,
@@ -33,7 +33,7 @@ from hydro_reserve import (
     summarise_reserve_duals,
     write_reserve_outputs,
 )
-from system_state import SystemState
+from plugins.centiv.cgep.system_state import SystemState
 
 BASE_MVA = 100.0
 
@@ -48,8 +48,6 @@ FOREIGN_PUMP_40_GWH = 4
 SWISS_UNITS = [SWISS_DAM_20_GWH, SWISS_DAM_5_GWH, SWISS_PUMP_30_GWH, SWISS_DAILY_PUMP_15_GWH]
 EMAX_MWH = {0: 20_000.0, 1: 5_000.0, 2: 30_000.0, 3: 15_000.0, 4: 40_000.0}
 PARTICIPATING_EMAX_MWH = EMAX_MWH[0] + EMAX_MWH[2]
-
-GUROBI_AVAILABLE = SolverFactory("gurobi").available(exception_flag=False)
 
 
 @dataclass
@@ -353,7 +351,7 @@ class TestWriteReserveOutputs:
         assert reserve_summary.loc[0, "last_binding_hour_of_year"] == 1
 
 
-@pytest.mark.skipif(not GUROBI_AVAILABLE, reason="needs the Gurobi solver, which CI does not have")
+@pytest.mark.requires_gurobi
 class TestBindingFloorWithGurobi:
     def test_dual_prices_only_the_storage_minimum(self) -> None:
         """One 10 GWh dam starting at 5 GWh sells at 10 CHF/MWh in period 0 only;
@@ -375,7 +373,7 @@ class TestBindingFloorWithGurobi:
         floor = add_reserve_constraint(model, reserve_on(floor_MWh=3_000.0, min_unit_GWh=10.0), [0], BASE_MVA)
 
         # Act
-        SolverFactory("gurobi").solve(model)
+        SolverFactory("gurobi_direct").solve(model)
         hourly_duals = collect_reserve_duals(model, floor, BASE_MVA, {t: t for t in range(periods)})
         reserve_summary = summarise_reserve_duals(hourly_duals, floor).iloc[0]
 

@@ -2,7 +2,8 @@
 
 Pyomo's gurobi_direct adds each variable and constraint with its own Python call and keeps
 five lookup tables per row. Building the matrix first gives Gurobi the same model (same
-order, same numbers) with a fraction of the calls.
+order, same numbers) with a fraction of the calls. On request the rows and columns are
+rescaled by powers of two before Gurobi sees them, and values and duals scaled back.
 """
 
 from __future__ import annotations
@@ -25,6 +26,8 @@ from pyomo.repn import generate_standard_repn
 logger = logging.getLogger(__name__)
 
 _LESS_EQUAL, _GREATER_EQUAL, _EQUAL = (ord(sense) for sense in "<>=")
+SCALING_PASSES = 4
+"""Rounds of alternating row and column scaling, as in the speed tests of December 2026."""
 
 
 class HandoverError(ValueError):
@@ -36,19 +39,30 @@ class SolveNotOptimalError(RuntimeError):
 
 
 @dataclass
+class Scaling:
+    """Power-of-two factors: value = columns * scaled value, dual = rows * scaled dual / objective."""
+
+    rows: np.ndarray
+    columns: np.ndarray
+    objective: float
+
+
+@dataclass
 class Handover:
     """The Gurobi model with the Pyomo objects behind its columns and rows, in order.
 
-    Columns past `len(variables)` are the slack columns of two-sided constraints."""
+    Columns past `len(variables)` are the slack columns of two-sided constraints. `matrix` is the
+    matrix Gurobi holds, so it is rescaled when `scaling` is set."""
 
     gurobi_model: gurobipy.Model
     matrix: scipy.sparse.csr_matrix
     variables: list
     constraints: list
+    scaling: Scaling | None = None
 
 
-def build(model: ConcreteModel) -> Handover:
-    """Return the Gurobi twin of a linear, continuous Pyomo model."""
+def build(model: ConcreteModel, rescale: bool = False) -> Handover:
+    """Return the Gurobi twin of a linear, continuous Pyomo model, rescaled if asked."""
     started = time.perf_counter()
     variables, column_of, lower_bounds, upper_bounds = _collect_variables(model)
     variables_done = time.perf_counter()
@@ -68,25 +82,54 @@ def build(model: ConcreteModel) -> Handover:
         matrix = scipy.sparse.hstack([matrix, slack_columns], format="csr")
 
     objective = _objective_vector(model, column_of, n_columns)
+    lower = np.concatenate([np.frombuffer(lower_bounds), np.zeros(n_slacks)])
+    upper = np.concatenate([np.frombuffer(upper_bounds), np.frombuffer(rows.slack_widths)])
+    right_hand_sides = np.frombuffer(rows.right_hand_sides)
+    objective_coefficients, objective_constant = objective.coefficients, objective.constant
+    scaling = None
+    if rescale:
+        scaling = find_scaling(matrix, right_hand_sides, objective_coefficients)
+        matrix = _scaled_matrix(matrix, scaling)
+        right_hand_sides = right_hand_sides * scaling.rows
+        objective_coefficients = objective_coefficients * scaling.columns * scaling.objective
+        objective_constant = objective_constant * scaling.objective
+        lower, upper = lower / scaling.columns, upper / scaling.columns
+    scaled = time.perf_counter()
+
     gurobi_model = gurobipy.Model(model.name)
-    columns = gurobi_model.addMVar(
-        n_columns,
-        lb=np.concatenate([np.frombuffer(lower_bounds), np.zeros(n_slacks)]),
-        ub=np.concatenate([np.frombuffer(upper_bounds), np.frombuffer(rows.slack_widths)]),
-        obj=objective.coefficients)
-    gurobi_model.ObjCon = objective.constant
+    columns = gurobi_model.addMVar(n_columns, lb=lower, ub=upper, obj=objective_coefficients)
+    gurobi_model.ObjCon = objective_constant
     senses = np.frombuffer(bytes(rows.senses), dtype="S1").astype("U1")
-    gurobi_model.addMConstr(matrix, columns, senses, np.frombuffer(rows.right_hand_sides))
+    gurobi_model.addMConstr(matrix, columns, senses, right_hand_sides)
     gurobi_model.update()
-    logger.info("matrix hand-over: %d rows, %d columns, %d nonzeros; variables %.0f s, rows %.0f s, Gurobi %.0f s",
-                gurobi_model.NumConstrs, gurobi_model.NumVars, gurobi_model.NumNZs,
-                variables_done - started, rows_done - variables_done, time.perf_counter() - rows_done)
-    return Handover(gurobi_model, matrix, variables, rows.constraints)
+    logger.info("matrix hand-over: %d rows, %d columns, %d nonzeros; variables %.0f s, rows %.0f s, "
+                "scaling %.0f s, Gurobi %.0f s",
+                gurobi_model.NumConstrs, gurobi_model.NumVars, gurobi_model.NumNZs, variables_done - started,
+                rows_done - variables_done, scaled - rows_done, time.perf_counter() - scaled)
+    return Handover(gurobi_model, matrix, variables, rows.constraints, scaling)
 
 
-def solve(model: ConcreteModel, solver_options: Mapping[str, float | int | str]) -> None:
+def find_scaling(matrix: scipy.sparse.csr_matrix, right_hand_sides: np.ndarray, objective: np.ndarray) -> Scaling:
+    """Geometric-mean scaling of rows and columns, then one common factor for the right-hand sides
+    and one for the costs. Stored zeros in `matrix` are left out."""
+    by_column = matrix.tocsc()
+    log_rows, log_columns = np.zeros(matrix.shape[0]), np.zeros(matrix.shape[1])
+    for _ in range(SCALING_PASSES):
+        log_rows = -_middle_exponent(_exponents(matrix.data) + log_columns[matrix.indices], matrix.indptr)
+        log_columns = -_middle_exponent(_exponents(by_column.data) + log_rows[by_column.indices], by_column.indptr)
+    log_rows, log_columns = np.round(log_rows), np.round(log_columns)
+    shift = np.round(_median_exponent(right_hand_sides * np.exp2(log_rows)))
+    log_rows, log_columns = log_rows - shift, log_columns + shift
+    log_objective = -np.round(_median_exponent(objective * np.exp2(log_columns)))
+    scaling = Scaling(np.exp2(log_rows), np.exp2(log_columns), float(np.exp2(log_objective)))
+    logger.info("rescaling: rows by 2^%d to 2^%d, columns by 2^%d to 2^%d, costs by 2^%d",
+                log_rows.min(), log_rows.max(), log_columns.min(), log_columns.max(), log_objective)
+    return scaling
+
+
+def solve(model: ConcreteModel, solver_options: Mapping[str, float | int | str], rescale: bool = False) -> None:
     """Solve `model` and store its values and its `dual` suffix; raise unless it is optimal."""
-    handover = build(model)
+    handover = build(model, rescale)
     for name, setting in solver_options.items():
         handover.gurobi_model.setParam(name, setting)
     handover.gurobi_model.optimize()
@@ -104,11 +147,14 @@ def load_solution(handover: Handover, model: ConcreteModel) -> None:
     has_coefficient = np.diff(handover.matrix.tocsc().indptr)[:n_variables] > 0
     has_coefficient |= np.array(handover.gurobi_model.getAttr("Obj"))[:n_variables] != 0
     values = handover.gurobi_model.getAttr("X")
+    duals = handover.gurobi_model.getAttr("Pi")
+    if handover.scaling is not None:
+        values = (np.array(values) * handover.scaling.columns).tolist()
+        duals = (np.array(duals) * handover.scaling.rows / handover.scaling.objective).tolist()
     for variable, is_used, solved_value in zip(handover.variables, has_coefficient, values):
         if is_used:
             variable.value = solved_value
             variable.stale = False
-    duals = handover.gurobi_model.getAttr("Pi")
     for constraint, dual in zip(handover.constraints, duals):
         model.dual[constraint] = dual
     logger.info("solution loaded in %.0f s", time.perf_counter() - started)
@@ -209,6 +255,36 @@ def _objective_vector(model: ConcreteModel, column_of: dict[int, int], n_columns
     for coefficient, variable in zip(expression.linear_coefs, expression.linear_vars):
         coefficients[column_of[id(variable)]] += value(coefficient)
     return _ObjectiveVector(coefficients, value(expression.constant))
+
+
+def _scaled_matrix(matrix: scipy.sparse.csr_matrix, scaling: Scaling) -> scipy.sparse.csr_matrix:
+    row_of_entry = np.repeat(np.arange(matrix.shape[0]), np.diff(matrix.indptr))
+    factors = scaling.rows[row_of_entry] * scaling.columns[matrix.indices]
+    return scipy.sparse.csr_matrix((matrix.data * factors, matrix.indices, matrix.indptr), shape=matrix.shape)
+
+
+def _exponents(coefficients: np.ndarray) -> np.ndarray:
+    """Return log2 of each magnitude, NaN for a stored zero."""
+    exponents = np.full(coefficients.shape, np.nan)
+    nonzero = coefficients != 0
+    exponents[nonzero] = np.log2(np.abs(coefficients[nonzero]))
+    return exponents
+
+
+def _middle_exponent(exponents: np.ndarray, starts: np.ndarray) -> np.ndarray:
+    """Return (smallest + largest) / 2 of each slice of `exponents`, ignoring NaN; 0 for a slice
+    without numbers, which leaves that row or column as it is."""
+    middle = np.zeros(len(starts) - 1)
+    filled = np.diff(starts) > 0
+    first = starts[:-1][filled]
+    middle[filled] = (np.fmin.reduceat(exponents, first) + np.fmax.reduceat(exponents, first)) / 2
+    return np.nan_to_num(middle, nan=0.0)
+
+
+def _median_exponent(numbers: np.ndarray) -> float:
+    """Return the median log2 magnitude of the nonzero numbers; 0, i.e. no shift, when there are none."""
+    nonzero = numbers[numbers != 0]
+    return float(np.median(np.log2(np.abs(nonzero)))) if nonzero.size else 0.0
 
 
 def _block_starts(components: list) -> list[tuple[str, int, int]]:

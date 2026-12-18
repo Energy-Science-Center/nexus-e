@@ -58,6 +58,10 @@ from .hydro_october_level import FIRST_HOUR_OF_OCTOBER, check_october_level_frac
 from .hydro_reserve import add_reserve_constraint, write_reserve_outputs
 
 
+class ConventionalHydroOnlyError(ValueError):
+    """A hydro setting that only the conventional hydro model (hydro_aggregation_level = -1) supports."""
+
+
 @dataclass
 class Config():
     # This is where defaults are mentioned.
@@ -316,6 +320,7 @@ class Config():
 
     Reservoirs without an entry are assigned to individual groups.
     """
+
     force_hydro_reserve: bool = False
     """Keep hydro_reserve_MWh in Swiss seasonal storage in every period (Wasserkraftreserve, see hydro_reserve.py).
     Stays active in the market re-solve. When False, the two hydro_reserve_* settings are not read."""
@@ -325,6 +330,12 @@ class Config():
 
     hydro_reserve_min_unit_GWh: float | None = None
     """Only Swiss dam and non-daily pumped units with Emax >= this take part; required when force_hydro_reserve is True."""
+
+    def __post_init__(self) -> None:
+        if self.hydro_aggregation_level >= 0 and (self.force_hydro_october_level or self.force_hydro_reserve):
+            raise ConventionalHydroOnlyError(
+                "force_hydro_october_level and force_hydro_reserve work only with the conventional hydro model "
+                f"(hydro_aggregation_level = -1), not with level {self.hydro_aggregation_level}")
 
 
 class DataImport(object):

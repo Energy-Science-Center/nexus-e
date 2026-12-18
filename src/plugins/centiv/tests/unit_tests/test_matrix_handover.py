@@ -44,6 +44,24 @@ def kilowatt_model() -> ConcreteModel:
     return model
 
 
+def switch_to_market_stage(model: ConcreteModel) -> ConcreteModel:
+    """Change kilowatt_model as CentIv changes its model for the market re-solve: fix one variable,
+    switch the first objective and one row off, and a second objective on. Its duals are unique."""
+    model.Generation[0].fix(3)
+    model.Cost.deactivate()
+    model.LineLimit[5].deactivate()
+    model.MarketCost = Objective(expr=1000 * (sum((1 + t) * m for t, m in model.Generation.items())
+                                              + sum(2.5 * m for m in model.Import.values())))
+    return model
+
+
+def solve_with_pyomo(model: ConcreteModel) -> None:
+    """Solve `model` through Pyomo's gurobi_direct, the route without the matrix hand-over."""
+    optimizer = SolverFactory("gurobi_direct")
+    optimizer.options.update(BARRIER_OPTIONS)
+    model.solutions.load_from(optimizer.solve(model, symbolic_solver_labels=True))
+
+
 def largest_row_violation(model: ConcreteModel) -> float:
     """Return how far the loaded values break the worst row of `model`."""
     violations = [0.0]
@@ -195,6 +213,37 @@ class TestMatrixHandover:
         # Assert
         assert plain.scaling is None
         assert rescaled.gurobi_model.Fingerprint != plain.gurobi_model.Fingerprint
+
+    @pytest.mark.parametrize("rescale", [False, True])
+    def test_market_resolve_gives_the_cost_and_duals_pyomo_gives(self, rescale: bool) -> None:
+        # Arrange: the values of this model are not unique, so they are checked against the rows only
+        by_pyomo, by_matrix = switch_to_market_stage(kilowatt_model()), switch_to_market_stage(kilowatt_model())
+        solve_with_pyomo(by_pyomo)
+
+        # Act
+        matrix_handover.solve(by_matrix, BARRIER_OPTIONS, rescale=rescale)
+
+        # Assert
+        assert value(by_matrix.MarketCost) == pytest.approx(value(by_pyomo.MarketCost), rel=1e-9)
+        assert largest_row_violation(by_matrix) < 1e-6
+        for pyomo_row, matrix_row in zip(by_pyomo.component_data_objects(ctype=Constraint, active=True),
+                                         by_matrix.component_data_objects(ctype=Constraint, active=True)):
+            assert by_matrix.dual[matrix_row] == pytest.approx(by_pyomo.dual[pyomo_row], abs=1e-6)
+
+    def test_market_resolve_keeps_a_dual_only_where_pyomo_keeps_one(self) -> None:
+        # Arrange: a first solve gives every row a dual, including the one the re-solve switches off
+        by_pyomo, by_matrix = kilowatt_model(), kilowatt_model()
+        solve_with_pyomo(by_pyomo)
+        matrix_handover.solve(by_matrix, BARRIER_OPTIONS)
+        solve_with_pyomo(switch_to_market_stage(by_pyomo))
+        switch_to_market_stage(by_matrix)
+
+        # Act
+        matrix_handover.solve(by_matrix, BARRIER_OPTIONS)
+
+        # Assert: Pyomo clears the duals before it loads new ones, so the row switched off has none
+        assert {row.name for row in by_matrix.dual} == {row.name for row in by_pyomo.dual}
+        assert by_matrix.LineLimit[5] not in by_matrix.dual
 
 
 class TestFindScaling:

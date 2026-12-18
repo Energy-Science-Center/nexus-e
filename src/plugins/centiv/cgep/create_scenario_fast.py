@@ -51,7 +51,7 @@ from .hydro_cascade_setup import (
 from .reserves import Reserves
 from .save_results import SaveResults
 from .save_results import saveVarParDuals, saveSelectedStats, saveMappingFiles, saveFleetCapacityDuals, saveMinLocalGenDuals
-from .system_state import DEFAULT_SOLVER_OPTIONS, SystemState
+from .system_state import DEFAULT_RESOLVE_SOLVER_OPTIONS, DEFAULT_SOLVER_OPTIONS, SystemState
 
 from . import fleet_capacity
 from . import matrix_handover
@@ -262,14 +262,16 @@ class Config():
     system_state.DEFAULT_SOLVER_OPTIONS, e.g. {"BarConvTol": 1e-8, "NumericFocus": 3}"""
 
     matrix_handover: bool = False
-    """Hand the model to Gurobi as one sparse matrix instead of row by row through Pyomo (speed test)"""
+    """Hand the model to Gurobi as one sparse matrix instead of row by row through Pyomo, in the main
+    solve and in the market re-solve (speed test)"""
 
     rescale_matrix: bool = False
-    """With matrix_handover: scale rows and columns by powers of two before the main solve, and values
-    and duals back after it (speed test). The market re-solve is not rescaled."""
+    """With matrix_handover: scale rows and columns by powers of two before the main solve and the
+    market re-solve, and values and duals back after each (speed test)"""
 
     pause_garbage_collection: bool = False
-    """Switch Python's garbage collector off from the model build to the end of the solve (speed test)"""
+    """Switch Python's garbage collector off from the model build to the end of the main solve, and
+    again from fixing the investments to the end of the market re-solve (speed test)"""
 
     solver_test_folder: str = ""
     """Speed test: write the model to this folder and stop before the solve. Empty: solve as usual."""
@@ -3881,6 +3883,8 @@ class DataImport(object):
         NET_built = [item for item in net if item not in units_not_built]
         
         if config.force_resolve_market_stage:
+            if config.pause_garbage_collection:
+                gc.disable()
             #fix all binary variables (UC and investments in conventional units and/or transmission lines) as well as all continuous variables relating to investments in continuous generators/storages
             UnitsBuilt = cg_CH_noUC.get_gens_built()
             for Id, value in UnitsBuilt.items():
@@ -4114,7 +4118,14 @@ class DataImport(object):
                         {k:self.generators[k]['Conv_methdac_co2'] for k in P2X_built},
                         baseMVA))
             opt.activate_obj2()
-            opt.solve_linear_LP(threads=config.threads, options=config.resolve_solver_options)
+            if config.matrix_handover:
+                matrix_handover.solve(
+                    opt.model,
+                    {"Threads": config.threads, **DEFAULT_RESOLVE_SOLVER_OPTIONS, **config.resolve_solver_options},
+                    rescale=config.rescale_matrix)
+            else:
+                opt.solve_linear_LP(threads=config.threads, options=config.resolve_solver_options)
+            gc.enable()
 
             if hydrocasc is not None and not config.disable_reserves:
                 log_cascade_reserve_diagnostics(hydrocasc)

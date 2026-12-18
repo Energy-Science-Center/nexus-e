@@ -1,8 +1,8 @@
 """
-Add new existing units to a database, each copied from a template unit of a
-source database on the same server.
+Add new existing units to a database, each copied from a template unit.
 
-See docs/reference/plugins/add_unit.md for what is copied and what is scaled.
+The template lives in a source database on the same server. See
+docs/reference/plugins/add_unit.md for what is copied and what is scaled.
 """
 
 from dataclasses import asdict, dataclass, field, replace
@@ -29,7 +29,6 @@ from nexus_e_interface.plugin import Plugin
 from nexus_e_interface.scenario import DataContext, Scenario
 from nexus_e_interface.tables import BusData, GenConfigInfo
 
-from .errors import AddUnitConfigurationError, AddUnitDataError
 from .unit_copy import (
     TemplateUnit,
     build_genconfiguration_row,
@@ -37,13 +36,17 @@ from .unit_copy import (
     check_template_can_be_copied,
     pmax_ratio,
 )
-from .unit_requests import UnitRequest, read_unit_requests
+from .unit_requests import AddUnitDataError, AddUnitError, UnitRequest, read_unit_requests
 
 REPORT_FILE_NAME = "AddedUnits.csv"
 COPIED_TABLES = ("gendata", "genconfiguration")
 """Tables that get one new row per unit, all columns copied from the template."""
 EXTRA_TABLE = "genconfiguration_extra"
 """P2X parameters by (idGenConfig, idGen); a template with rows here is refused."""
+
+
+class AddUnitConfigurationError(AddUnitError):
+    """A plugin parameter is missing, or the database is not a copy."""
 
 
 @dataclass
@@ -95,10 +98,10 @@ class SourceDatabase:
 
 
 class NexusePlugin(Plugin):
-    """
-    Inserts the units of the units CSV into the database and reports them in
-    AddedUnits.csv. Run it after copy_database, or name an existing database
-    in write_to_database to change it in place.
+    """Insert the units of the units CSV into the database; report them in AddedUnits.csv.
+
+    Run it after copy_database, or name an existing database in
+    write_to_database to change it in place.
     """
 
     @classmethod
@@ -119,7 +122,7 @@ class NexusePlugin(Plugin):
         # Read and check the CSV now, so a bad file fails before any database work.
         self.__requests = read_unit_requests(Path(self.__parameters.units_file))
         self.__data_context = scenario.get_data_context()
-        self.__check_database_is_copy()
+        self.__check_database_may_be_changed()
         self.__engine = _create_engine(self.__data_context)
         self.__source_databases: dict[str, SourceDatabase] = {}
 
@@ -148,9 +151,11 @@ class NexusePlugin(Plugin):
         )
         return {}
 
-    def __check_database_is_copy(self) -> None:
-        """Raise unless copy_database made this database or the playlist names it
-        in write_to_database, so no other database is changed by mistake."""
+    def __check_database_may_be_changed(self) -> None:
+        """Raise unless copy_database made the database or write_to_database names it.
+
+        This keeps the plugin from changing any other database by mistake.
+        """
         database_name = self.__data_context.name
         write_to_database = self.__parameters.write_to_database
         if write_to_database is not None:
@@ -177,8 +182,8 @@ class NexusePlugin(Plugin):
         """Insert one new unit's gendata and genconfiguration rows; return its report row."""
         template = self.__read_template(request, target_tables)
         check_template_can_be_copied(template, request)
-        gen_config_id = self.__find_gen_config(connection, request.year)
-        bus_id = self.__find_bus(connection, request)
+        gen_config_id = self.__find_gen_config_id(connection, request.year)
+        bus_id = self.__find_bus_id(connection, request)
         self.__check_name_is_free(connection, target_tables, request)
         gendata = target_tables["gendata"]
         # Ids are max + 1, as gendata.idGen does not autoincrement; 1 in an empty table.
@@ -220,8 +225,10 @@ class NexusePlugin(Plugin):
     def __read_template(
         self, request: UnitRequest, target_tables: dict[str, Table]
     ) -> TemplateUnit:
-        """Return the template's gendata row and its genconfiguration row of the latest
-        year it is configured in. Raises when the template is missing or ambiguous."""
+        """Return the template's gendata row and its latest-year genconfiguration row.
+
+        Raises when the template is missing or ambiguous.
+        """
         source_database = self.__open_source_database(request, target_tables)
         gendata = source_database.tables["gendata"]
         genconfiguration = source_database.tables["genconfiguration"]
@@ -286,8 +293,10 @@ class NexusePlugin(Plugin):
     def __open_source_database(
         self, request: UnitRequest, target_tables: dict[str, Table]
     ) -> SourceDatabase:
-        """Return the request's source database, checked on first use: it exists and
-        its copied tables have the target's columns."""
+        """Return the request's source database, opened and checked on first use.
+
+        The check: the database exists and its copied tables have the target's columns.
+        """
         if request.source_database not in self.__source_databases:
             source_engine = _create_engine(
                 replace(self.__data_context, name=request.source_database)
@@ -323,7 +332,7 @@ class NexusePlugin(Plugin):
                 f"{sorted(target_columns - source_columns)}."
             )
 
-    def __find_gen_config(self, connection: Connection, year: int) -> int:
+    def __find_gen_config_id(self, connection: Connection, year: int) -> int:
         """Return the one idGenConfig of `year`."""
         matching_config_ids = connection.scalars(
             select(GenConfigInfo.idGenConfig).where(GenConfigInfo.year == year)
@@ -336,7 +345,7 @@ class NexusePlugin(Plugin):
             )
         return matching_config_ids[0]
 
-    def __find_bus(self, connection: Connection, request: UnitRequest) -> int:
+    def __find_bus_id(self, connection: Connection, request: UnitRequest) -> int:
         """Return the idBus of the one target bus named request.bus_name."""
         matching_bus_ids = connection.scalars(
             select(BusData.idBus).where(BusData.BusName == request.bus_name)
@@ -378,22 +387,27 @@ def _create_engine(data_context: DataContext) -> Engine:
 
 
 def _reflect_unit_tables(connection: Connection) -> dict[str, Table]:
-    """Return the unit tables as the database defines them, including columns the
-    ORM in nexus_e_interface.tables does not declare (e.g. gendata.QT)."""
-    unit_tables = MetaData()
+    """Return the unit tables as the database defines them.
+
+    They include columns the ORM in nexus_e_interface.tables does not declare
+    (e.g. gendata.QT).
+    """
+    unit_metadata = MetaData()
     return {
         table_name: Table(
-            table_name, unit_tables, autoload_with=connection,
-            listeners=[("column_reflect", read_floats_as_float)],
+            table_name, unit_metadata, autoload_with=connection,
+            listeners=[("column_reflect", _reflect_floats_as_float)],
         )
         for table_name in [*COPIED_TABLES, EXTRA_TABLE]
     }
 
 
-def read_floats_as_float(
+def _reflect_floats_as_float(
     inspector: Inspector | None, table: Table | None, column_info: dict[str, Any]
 ) -> None:
-    """Make a reflected floating-point column return float: a reflected MySQL DOUBLE
-    returns Decimal, which cannot be scaled by a float ratio."""
+    """Make a reflected floating-point column return float.
+
+    A reflected MySQL DOUBLE returns Decimal, which cannot be scaled by a float ratio.
+    """
     if isinstance(column_info["type"], Float):
         column_info["type"].asdecimal = False

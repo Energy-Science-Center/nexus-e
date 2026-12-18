@@ -5,14 +5,13 @@ from typing import Any
 
 import pytest
 
-from src.plugins.add_unit.errors import AddUnitDataError
-from src.plugins.add_unit.unit_copy import (
+from plugins.add_unit.unit_copy import (
     TemplateUnit,
     build_genconfiguration_row,
     build_gendata_row,
     check_template_can_be_copied,
 )
-from src.plugins.add_unit.unit_requests import UnitRequest
+from plugins.add_unit.unit_requests import AddUnitDataError, UnitRequest
 
 REQUEST_LABEL = "line 2 ('any_new_unit', 2040)"
 TEMPLATE_LABEL = "template 'any_template' in 'any_source'"

@@ -6,7 +6,18 @@ from pathlib import Path
 
 import pandas as pd
 
-from .errors import AddUnitDataError, AddUnitFileError
+
+
+class AddUnitError(Exception):
+    """Base class of every error raised by add_unit."""
+
+
+class AddUnitFileError(AddUnitError):
+    """The units CSV, one of its columns, or a row's shape is invalid."""
+
+
+class AddUnitDataError(AddUnitError):
+    """A value, a template or a target cannot be used to add a unit."""
 
 REQUIRED_COLUMNS = (
     "year",

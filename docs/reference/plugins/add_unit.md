@@ -13,7 +13,9 @@ database built earlier in place, name it in the plugin's parameters as
 ## Units file
 
 One row per new unit, in the format of
-`src/plugins/add_unit/example_units.csv`. Every cell is required.
+`src/plugins/add_unit/example_units.csv`. Every cell is required. The
+example's `source_database` is the placeholder `<source_database>`: replace it
+with a database of your server.
 
 | Column | Meaning |
 |---|---|
@@ -93,5 +95,11 @@ everything, then rolls back.
             - NexusePlugin
             - Parameters
             - AddedUnitReportRow
+            - AddUnitConfigurationError
 
-::: src.plugins.add_unit.errors
+::: src.plugins.add_unit.unit_requests
+    options:
+        members:
+            - AddUnitError
+            - AddUnitFileError
+            - AddUnitDataError

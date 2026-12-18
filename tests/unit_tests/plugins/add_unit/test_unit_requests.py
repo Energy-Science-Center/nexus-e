@@ -5,8 +5,9 @@ import re
 
 import pytest
 
-from src.plugins.add_unit.errors import AddUnitDataError, AddUnitFileError
-from src.plugins.add_unit.unit_requests import (
+from plugins.add_unit.unit_requests import (
+    AddUnitDataError,
+    AddUnitFileError,
     REQUIRED_COLUMNS,
     UnitRequest,
     read_unit_requests,
@@ -100,7 +101,7 @@ class TestReadUnitRequests:
             read_unit_requests(csv_path)
 
     @pytest.mark.parametrize(
-        ("row", "message_end"),
+        ("csv_row", "message_end"),
         [
             (",src,tmpl,new,bus,tech,1,cite\n", "year '' is not a whole number."),
             ("2040.5,src,tmpl,new,bus,tech,1,cite\n", "year '2040.5' is not a whole number."),
@@ -118,9 +119,9 @@ class TestReadUnitRequests:
              "capacity_MW 'nan' is not a finite number."),
         ],
     )
-    def test_raises_on_malformed_row(self, tmp_path, row, message_end):
+    def test_raises_on_malformed_row(self, tmp_path, csv_row, message_end):
         # Arrange
-        csv_path = write_units_csv(tmp_path, [row])
+        csv_path = write_units_csv(tmp_path, [csv_row])
 
         # Act & Assert
         with pytest.raises(

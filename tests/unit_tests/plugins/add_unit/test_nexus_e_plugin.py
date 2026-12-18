@@ -21,13 +21,13 @@ from nexus_e_interface.tables import (
     GenData,
     ProfileData,
 )
-from src.plugins.add_unit.errors import AddUnitConfigurationError, AddUnitDataError
-from src.plugins.add_unit.nexus_e_plugin import (
+from plugins.add_unit.nexus_e_plugin import (
+    AddUnitConfigurationError,
     REPORT_FILE_NAME,
     NexusePlugin,
-    read_floats_as_float,
+    _reflect_floats_as_float,
 )
-from src.plugins.add_unit.unit_requests import REQUIRED_COLUMNS
+from plugins.add_unit.unit_requests import REQUIRED_COLUMNS, AddUnitDataError
 
 CSV_HEADER = ",".join(REQUIRED_COLUMNS) + "\n"
 TARGET_BUS_ID = 7
@@ -223,9 +223,9 @@ class TestNexusePlugin:
 
         # Assert
         assert [
-            (row["idGen"], row["idGenConfig"])
+            (configuration_row["idGen"], configuration_row["idGenConfig"])
             for gen_name in ["first_new_unit", "second_new_unit"]
-            for row in read_rows(target_path, "genconfiguration", gen_name)
+            for configuration_row in read_rows(target_path, "genconfiguration", gen_name)
         ] == [
             (HIGHEST_TARGET_GEN_ID + 1, TARGET_CONFIG_ID_BY_YEAR[2040]),
             (HIGHEST_TARGET_GEN_ID + 2, TARGET_CONFIG_ID_BY_YEAR[2050]),
@@ -286,11 +286,11 @@ class TestNexusePlugin:
             unit_row(source_path, new_gen_name="second_new_unit", bus_name="any_unknown_bus"),
         ], results_path)
 
-        # Act
+        # Act & Assert
         with pytest.raises(AddUnitDataError):
             plugin.run()
 
-        # Assert
+        # Assert: the valid first row is rolled back too.
         assert read_rows(target_path, "gendata", "first_new_unit") == []
 
     def test_raises_when_source_database_is_missing(
@@ -514,8 +514,11 @@ class TestNexusePlugin:
         # Act
         plugin.run()
 
-        # Assert
-        assert len(read_rows(target_path, "genconfiguration", "any_new_unit")) == 1
+        # Assert: the unit is in the run's own database, in its 2040 configuration.
+        assert [
+            (configuration_row["idGenConfig"], configuration_row["Pmax"])
+            for configuration_row in read_rows(target_path, "genconfiguration", "any_new_unit")
+        ] == [(TARGET_CONFIG_ID_BY_YEAR[2040], 100.0)]
 
     def test_raises_when_write_to_database_names_another_database(self, target_path, tmp_path):
         # Arrange: the run's database is a copy, but the playlist names a different one.
@@ -564,7 +567,7 @@ class TestNexusePlugin:
             )
 
 
-class TestReadFloatsAsFloat:
+class TestReflectFloatsAsFloat:
     def test_makes_reflected_mysql_double_return_float(self):
         """MySQL DOUBLE columns, reflected, return Decimal, which cannot be scaled by
         a float; SQLite columns return float already, so the tests above cannot show it."""
@@ -572,7 +575,7 @@ class TestReadFloatsAsFloat:
         column_info = {"name": "Pmax", "type": mysql.DOUBLE()}
 
         # Act
-        read_floats_as_float(None, None, column_info)
+        _reflect_floats_as_float(None, None, column_info)
 
         # Assert
         assert column_info["type"].asdecimal is False

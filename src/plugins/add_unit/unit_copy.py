@@ -3,8 +3,7 @@
 from dataclasses import dataclass
 from typing import Any
 
-from .errors import AddUnitDataError
-from .unit_requests import UnitRequest
+from .unit_requests import AddUnitDataError, UnitRequest
 
 PMAX_SCALED_GENDATA_COLUMNS = ("RU", "RD", "RU_start", "RD_shutd", "Pini")
 """gendata columns in MW or MW/h: they scale with the new unit's Pmax."""
@@ -26,7 +25,9 @@ class TemplateUnit:
 
 def check_template_can_be_copied(template: TemplateUnit, request: UnitRequest) -> None:
     """Raise when the template has a profile, storage, no Pmax above 0 or no validity years.
-    Profiles are rows of one database; storage would need an energy size per unit."""
+
+    Profiles are rows of one database; storage would need an energy size per unit.
+    """
     label = (
         f"{request.label}: template '{request.template_gen_name}' "
         f"in '{request.source_database}'"
@@ -92,7 +93,9 @@ def build_genconfiguration_row(
     bus_id: int,
 ) -> dict[str, Any]:
     """Return the template's genconfiguration row for the new existing unit.
-    Costs per MW or per MWh are kept; Pmin scales with Pmax."""
+
+    Costs per MW or per MWh are kept; Pmin scales with Pmax.
+    """
     genconfiguration_row = _scale_columns(
         template.genconfiguration_row,
         PMAX_SCALED_GENCONFIGURATION_COLUMNS,

@@ -43,6 +43,9 @@ class SimulationResults():
                 "simulated_years": ",".join(map(str, simulated_years)),
                 "scenario_description": scenario_description,
                 # scenario_short_name doesn't seem to be used but must exist
+                # TODO:
+                # actually, it's the name displayed in the webviewer interface,
+                # it would be nice to add it again, as a plugin parameter
                 "scenario_short_name": ""
             },
             orient='index',

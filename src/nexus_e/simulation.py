@@ -79,6 +79,7 @@ class Simulation:
             self.__setup_results_folder()
 
         for module_config in config.load_playlist(self.settings.modules.playlist_name):
+            # TODO: log all passed arguments
             logging.info(f"Run module: {module_config}")
             module: Module = module_factory.get_module(module_config)
             logging.info("Module created")

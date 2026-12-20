@@ -1,6 +1,24 @@
+from collections.abc import Iterable, Mapping
+
 from pyomo.environ import *
 import numpy as np
 import math 
+
+from .target_constraint import target_inequality
+from .row_limits import between
+
+
+def per_unit_by_hour(
+    power_MW: Mapping[int, Mapping[int, float]], bus_ids: Iterable[int], n_hours: int, baseMVA: float,
+) -> dict[int, dict[int, float]]:
+    """Return {bus: {hour: power per unit}} for set_flexibility; a bus without a profile gets zeros."""
+    no_load = dict.fromkeys(range(n_hours), 0)
+    by_bus = {}
+    for bus_id in bus_ids:
+        profile = power_MW.get(bus_id, no_load)
+        by_bus[bus_id] = {hour: profile[hour] / baseMVA for hour in range(n_hours)}
+    return by_bus
+
 
 class DC_PowerFlow_TrafoFlex(object):
     """
@@ -89,7 +107,7 @@ class DC_PowerFlow_TrafoFlex(object):
             self.model.V_angleCon = Constraint(
                 self.model.Buses,
                 self.model.TimePeriods,
-                rule=lambda m,b,t: -np.pi/4 <= m.V_angle[b,t] <= np.pi/4)
+                rule=lambda m,b,t: between(-np.pi/4, m.V_angle[b,t], np.pi/4))
             self.model.V_angle_0 = Constraint(
                 self.model.TimePeriods,
                 rule=lambda m,t: m.V_angle[slack_bus,t] == 0)
@@ -105,7 +123,7 @@ class DC_PowerFlow_TrafoFlex(object):
         self.model.V_angleCon = Constraint(
             self.model.Buses,
             self.model.TimePeriods,
-            rule=lambda m,b,t: -np.pi/4 <= m.V_angle[b,t] <= np.pi/4) #From "Transmission Expansion Planning: A mixed-integer approach" --> max angle diff between sending and receiving node is 20 deg (pi/9)
+            rule=lambda m,b,t: between(-np.pi/4, m.V_angle[b,t], np.pi/4)) #From "Transmission Expansion Planning: A mixed-integer approach" --> max angle diff between sending and receiving node is 20 deg (pi/9)
         self.model.V_angle_0 = Constraint(
             self.model.TimePeriods,
             rule=lambda m,t: m.V_angle[slack_bus,t] == 0)
@@ -151,7 +169,7 @@ class DC_PowerFlow_TrafoFlex(object):
         self.model.ActivePowerCon = Constraint(
             self.model.Lines,
             self.model.TimePeriods,
-            rule=lambda m,l,t: -m.line_power_limit_backward_direction[l] <= m.ActivePower[l,t] <= m.line_power_limit_forward_direction[l])
+            rule=lambda m,l,t: between(-m.line_power_limit_backward_direction[l], m.ActivePower[l,t], m.line_power_limit_forward_direction[l]))
 
     def set_flexibility(self, max_shift_hourly, max_shift_daily, max_up_shift_hourly_emob, max_down_shift_hourly_emob, max_shift_daily_emob, emob_demand, max_up_shift_hourly_heatpump, max_down_shift_hourly_heatpump, max_p_hourly_heatpump, heatpump_demand, baseMVA, num_days, tpRes):
         # sets constraints for load shifting
@@ -501,15 +519,15 @@ class DC_PowerFlow_TrafoFlex(object):
         if res_target == 0:
             constraintRule = lambda m: Constraint.Skip
         else:
-            constraintRule = lambda m: (
+            constraintRule = lambda m: target_inequality(
                     (sum(m.PowerGenerated[g, t] * tpResolution for g in GENS_biomass_and_geothermal for t in self.model.TimePeriods)
                      + sum(m.PowerProductionRES[g, t] * m.CandCapacityNonDisp[g] * tpResolution for g in GENS_candidates
                            for t in self.model.TimePeriods)
                      + sum(m.PowerProductionPV[g, t] * tpResolution for g in GENS_PV_existing for t in
                            self.model.TimePeriods)
                      + sum(m.PowerProductionWind[g, t] * tpResolution for g in GENS_wind_existing for t in
-                           self.model.TimePeriods))
-                    >= (res_target / baseMVA) * oversize_factor)
+                           self.model.TimePeriods)),
+                    res_target / baseMVA * oversize_factor, "RES target", baseMVA)
             # PowerGenerated is the actual generation. PowerProduction is the potential generation. PowerGenerated for PV from DistIv corresponds to the potential generation.
             # RES target is reduced by the DistIv injections
         self.model.RESConDistIv = Constraint(rule=constraintRule)
@@ -527,15 +545,15 @@ class DC_PowerFlow_TrafoFlex(object):
         if res_target == 0:
             constraintRule = lambda m: Constraint.Skip
         else:
-            constraintRule = lambda m: (
+            constraintRule = lambda m: target_inequality(
                     (sum(m.PowerGenerated[g, t] * tpResolution for g in GENS_biomass_and_geothermal for t in self.model.TimePeriods)
                      + sum(m.PowerProductionRES[g, t] * m.CandCapacityNonDisp[g] * tpResolution for g in GENS_candidates
                            for t in self.model.TimePeriods)
                      + sum(m.PowerProductionPV[g, t] * tpResolution for g in GENS_PV_existing for t in
                            self.model.TimePeriods)
                      + sum(m.PowerProductionWind[g, t] * tpResolution for g in GENS_wind_existing for t in
-                           self.model.TimePeriods))
-                    >= (res_target / baseMVA) * oversize_factor)
+                           self.model.TimePeriods)),
+                    res_target / baseMVA * oversize_factor, "RES target", baseMVA)
             # PowerGenerated is the actual generation. PowerProduction is the potential generation. PowerGenerated for PV from DistIv corresponds to the potential generation.
             # RES target is reduced by the DistIv injections
         self.model.RESCon = Constraint(rule=constraintRule)
@@ -553,7 +571,7 @@ class DC_PowerFlow_TrafoFlex(object):
         if res_target == 0:
             constraintRule = lambda m: Constraint.Skip
         else:
-            constraintRule = lambda m: (
+            constraintRule = lambda m: target_inequality(
                 (sum(m.PowerGenerated[g, t] * tpResolution for g in GENS_biomass_and_geothermal for t in self.model.TimePeriods)
                 + sum(m.PowerProductionRES[g, t] * m.CandCapacityNonDisp[g] * tpResolution for g in GENS_candidates
                     for t in self.model.TimePeriods)
@@ -562,7 +580,7 @@ class DC_PowerFlow_TrafoFlex(object):
                 + sum(m.PowerProductionWind[g, t] * tpResolution for g in GENS_wind_existing for t in
                     self.model.TimePeriods)
                 + sum(m.PowerGenerated[g, t] * tpResolution for g in GENS_nuclear_candidates for t in
-                    self.model.TimePeriods)) >= ( oversize_factor * res_target / baseMVA))
+                    self.model.TimePeriods)), res_target / baseMVA * oversize_factor, "RES target", baseMVA)
             # PowerGenerated is the actual generation. PowerProduction is the potential generation. PowerGenerated for PV from DistIv corresponds to the potential generation.
             # RES target is reduced by the DistIv injections
         self.model.RESCon = Constraint(rule=constraintRule)
@@ -574,7 +592,7 @@ class DC_PowerFlow_TrafoFlex(object):
         """
         self.model.rooftop_PV_target_constraint = Constraint(
             rule=lambda m: 
-                Constraint.Skip if pv_target == 0 else sum(m.PowerGenerated[g,t] * tpResolution for g in GENS for t in self.model.TimePeriods) >= (pv_target/baseMVA) * oversize_factor)
+                Constraint.Skip if pv_target == 0 else target_inequality(sum(m.PowerGenerated[g,t] * tpResolution for g in GENS for t in self.model.TimePeriods), (pv_target/baseMVA) * oversize_factor, "Rooftop PV target", baseMVA))
     
     def set_rooftop_PV_target_potential(self, GENS_PV_exist, GENS_PV_cand, pv_target, tpResolution, baseMVA, oversize_factor: float = 1.0):
         """Sets RES target
@@ -593,8 +611,8 @@ class DC_PowerFlow_TrafoFlex(object):
 
         self.model.rooftop_PV_target_constraint = Constraint(
             rule=lambda m: 
-                Constraint.Skip if pv_target == 0 else sum(m.PowerProductionRES[g, t] * m.CandCapacityNonDisp[g] * tpResolution for g in GENS_PV_cand for t in self.model.TimePeriods) 
-                + sum(m.PowerProductionPV[g, t] * tpResolution for g in GENS_PV_exist for t in self.model.TimePeriods) >= (pv_target/baseMVA) * oversize_factor)
+                Constraint.Skip if pv_target == 0 else target_inequality(sum(m.PowerProductionRES[g, t] * m.CandCapacityNonDisp[g] * tpResolution for g in GENS_PV_cand for t in self.model.TimePeriods) 
+                + sum(m.PowerProductionPV[g, t] * tpResolution for g in GENS_PV_exist for t in self.model.TimePeriods), (pv_target/baseMVA) * oversize_factor, "Rooftop PV target", baseMVA))
 
     def deactivate_PV_target(self):
         """Deactivates the rooftop PV target constraint"""

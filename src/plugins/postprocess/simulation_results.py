@@ -7,7 +7,8 @@ import pandas as pd
 class SimulationResults():
 
     def __init__(self, results_path: str):
-        self.__path = results_path
+        # Absolute, so the paths stay valid after CentivPostprocess changes the current directory.
+        self.__path = os.path.abspath(results_path)
         self.__postprocess_output_folder = os.path.join(
             self.__path,
             "postprocess"

@@ -1,4 +1,5 @@
-from plugins.centiv.cgep.dc_pf_trafo_flex import per_unit_by_hour
+from plugins.centiv.cgep.dc_pf_trafo_flex import DC_PowerFlow_TrafoFlex, per_unit_by_hour
+from plugins.centiv.cgep.system_state import SystemState
 
 
 class TestPerUnitByHour:
@@ -11,3 +12,52 @@ class TestPerUnitByHour:
 
         # Assert
         assert per_unit == {7: {0: 0.5, 1: 1.5}, 8: {0: 0.0, 1: 0.0}}
+
+
+
+
+AC_AND_NTC_LINE_START = [0, 1]
+AC_AND_NTC_LINE_END = [1, 2]
+AC_AND_NTC_LINE_TYPE = ['AC', 'NTC']
+
+
+def three_buses_with_one_ac_and_one_ntc_line() -> DC_PowerFlow_TrafoFlex:
+    """Buses 0 and 1 joined by AC line 0 (reactance 0.5), buses 1 and 2 by NTC line 1; bus 2 injects
+    (negative demand). Lines are set; the nodal balance is not built yet."""
+    state = SystemState(num_generators=1, num_snaphots=1)
+    power_flow = DC_PowerFlow_TrafoFlex(state, num_nodes=3, lines=[0, 1], no_load_shift_buses=[0, 1, 2])
+    power_flow.set_dc_bus_distIv_injection(bus_demand={0: [0.0], 1: [50.0], 2: [-20.0]}, slack_bus=0,
+                                           baseMVA=100.0)
+    power_flow.set_line(reactance={0: 0.5, 1: 1.0}, tap_ratio={0: 1.0, 1: 1.0},
+                        line_power_limit_forward_direction={0: 2.0, 1: 2.0},
+                        line_power_limit_backward_direction={0: 2.0, 1: 2.0},
+                        type=dict(enumerate(AC_AND_NTC_LINE_TYPE)))
+    return power_flow
+
+
+class TestConnectBusesDistIvInjection:
+    def test_builds_the_power_flow_rows_of_ac_lines_only(self) -> None:
+        # Arrange: an NTC line has no susceptance, so its flow is not tied to voltage angles
+        power_flow = three_buses_with_one_ac_and_one_ntc_line()
+
+        # Act
+        power_flow.connect_buses_distIv_injection(line_start=AC_AND_NTC_LINE_START, line_end=AC_AND_NTC_LINE_END,
+                                                  type=AC_AND_NTC_LINE_TYPE, gen_nodes=[0], loss_factor=[0.0, 0.0])
+
+        # Assert
+        assert sorted({line for line, _ in power_flow.model.PowerFlowCon_AClines}) == [0]
+
+    def test_ties_the_ac_flow_to_the_angle_difference(self) -> None:
+        # Arrange
+        power_flow = three_buses_with_one_ac_and_one_ntc_line()
+        model = power_flow.model
+        model.V_angle[0, 0].fix(0.3)
+        model.V_angle[1, 0].fix(0.1)
+        model.ActivePower[0, 0].fix(0.4)
+
+        # Act
+        power_flow.connect_buses_distIv_injection(line_start=AC_AND_NTC_LINE_START, line_end=AC_AND_NTC_LINE_END,
+                                                  type=AC_AND_NTC_LINE_TYPE, gen_nodes=[0], loss_factor=[0.0, 0.0])
+
+        # Assert: susceptance 1 / 0.5 = 2 times the angle difference 0.2 is the flow 0.4
+        assert abs(model.PowerFlowCon_AClines[0, 0].body()) < 1e-12

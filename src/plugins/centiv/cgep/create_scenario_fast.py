@@ -56,6 +56,7 @@ from .winter_net_import import WINTER_NET_IMPORT_TARGET_NAME, winter_net_import_
 from . import fleet_capacity
 from . import matrix_handover
 from . import min_local_gen
+from . import ntc_line_losses
 from . import fuel_price_override
 from .hydro_october_level import (
     FIRST_HOUR_OF_OCTOBER,
@@ -306,6 +307,12 @@ class Config():
     max_LL_switch: float = 0.3
     """ For calibration purposes, adding X% of max lost load for other countries as back up capacity """
 
+    force_line_losses_ntc: bool = False
+    """Adds two flows and three rows per lossy NTC line and hour; needs single_electric_node = False and a network
+    without candidate lines. If True, each NTC line with linedata.loss_factor > 0 delivers (1 - loss_factor) of its
+    flow, in either direction (see ntc_line_losses); with export_parquet, the hourly losses per line go to
+    NTCLineLosses_hourly_ALL_LP_labelled.parquet."""
+
     disable_reserves: bool = False
     """No reserve constraints"""
 
@@ -380,6 +387,10 @@ class Config():
             raise InvalidOctoberLevelFraction(
                 f"force_hydro_october_level is on, so hydro_october_level_fraction must be above 0 and at most 1 "
                 f"(a share of Emax), got {self.hydro_october_level_fraction!r}.")
+        if self.force_line_losses_ntc and self.single_electric_node:
+            raise ntc_line_losses.LossesWithSingleElectricNode(
+                "force_line_losses_ntc = True needs single_electric_node = False: the single-node CH balance sums "
+                "the border lines itself, without NTC losses.")
         if self.rescale_model_before_solve and not self.pass_model_to_gurobi_as_matrix:
             raise matrix_handover.SolverSettingsError(
                 "rescale_model_before_solve = True needs pass_model_to_gurobi_as_matrix = True: "
@@ -2922,6 +2933,8 @@ class DataImport(object):
 
 
         no_loadshift_buses_test = [k for k in range(len(self.bus_id))]
+        ntc_loss_factor = (ntc_line_losses.loss_factor_by_lossy_line(self.lines, lines_NTC, candidate_lines)
+                           if config.force_line_losses_ntc else {})
         print('-----Transmission Expansion----------------------')
         if candidate_lines:
             print('.... Detected candidate lines in the network. Turning on transmission expansion planning...')
@@ -2934,7 +2947,7 @@ class DataImport(object):
             else:
                 lines = self.line_id
 
-            DCPF = DC_PowerFlow_TrafoFlex(opt, num_nodes = len(self.bus_id), lines=lines, no_load_shift_buses=[]) # no_loadshift_buses_test
+            DCPF = DC_PowerFlow_TrafoFlex(opt, num_nodes = len(self.bus_id), lines=lines, no_load_shift_buses=[], ntc_loss_factor=ntc_loss_factor) # no_loadshift_buses_test
             #DCPF = DC_PowerFlow_Trafo(opt, num_nodes = len(self.bus_id), num_lines=len(self.line_id))
 
         print('-------------------------------------------------')
@@ -5075,6 +5088,18 @@ class DataImport(object):
             res.saveLabelledTable(d_branchflows, 'BranchFlows_hourly_ALL_LP.xlsx', 'MWh',
                                  {'from_country': line_from_country, 'to_country': line_to_country,
                                   'rating': line_rating, 'name': line_names})
+
+        """
+        output: power lost per NTC line (hourly), only with force_line_losses_ntc
+        """
+        if config.export_parquet and ntc_loss_factor:
+            d_ntc_line_losses = {l: list(res_change.expand_array(ntc_line_losses.hourly_losses_per_unit(DCPF.model, l) * baseMVA))
+                                 for l in ntc_loss_factor}
+            res.saveLabelledTable(d_ntc_line_losses, 'NTCLineLosses_hourly_ALL_LP.xlsx', 'MWh',
+                                  {'from_country': [{l: self.lines[l]['FromCountry'] for l in ntc_loss_factor}],
+                                   'to_country': [{l: self.lines[l]['ToCountry'] for l in ntc_loss_factor}],
+                                   'loss_factor': [dict(ntc_loss_factor)],
+                                   'name': [{l: self.lines[l]['LineName'] for l in ntc_loss_factor}]})
 
         """
         output: reserve contribution per generator (hourly)

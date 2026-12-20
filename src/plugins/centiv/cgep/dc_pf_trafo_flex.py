@@ -6,6 +6,8 @@ import math
 
 from .target_constraint import target_inequality
 from .row_limits import between
+from . import ntc_line_losses
+from .system_state import SystemState
 
 
 def per_unit_by_hour(
@@ -25,13 +27,17 @@ class DC_PowerFlow_TrafoFlex(object):
     Class for DC power flow model with flexible load shifting capabilities.
     """
     
-    def __init__(self, state, num_nodes, lines, no_load_shift_buses):
+    def __init__(self, state: SystemState, num_nodes: int, lines: list[int], no_load_shift_buses: list[int],
+                 ntc_loss_factor: dict[int, float]) -> None:
+        """ntc_loss_factor holds the loss factor of each lossy NTC line (Config.force_line_losses_ntc), {} for none;
+        both nodal balances subtract the losses delivered into each bus."""
         num_snaphots = state.num_snaphots
         self.num_snaphots = num_snaphots
         self.state = state
         self.model = state.model
         self.num_nodes = num_nodes
         self.num_lines = len(lines)
+        self.ntc_loss_factor = ntc_loss_factor
         self.model.Buses = RangeSet(0, num_nodes - 1)
         self.model.Lines = Set(initialize=lines)
         
@@ -386,12 +392,14 @@ class DC_PowerFlow_TrafoFlex(object):
         for gen in range(self.state.num_generators):
             gens_at_node[gen_nodes[gen]].append(gen)        
         
+        lossy_lines_by_bus = ntc_line_losses.add_directional_flows(self.model, self.ntc_loss_factor, line_start, line_end)
         self.model.NodalConstraint = Constraint(
             self.model.BusesWithTypicalBalance,
             self.model.TimePeriods,
             rule=lambda m,b,t: - sum(m.ActivePower[l,t] for l in node_start_lines[b]) +
                 sum((1 -loss_factor[l]) * m.ActivePower[l,t] if type[l] == 'DC' 
                     else m.ActivePower[l,t] for l in node_end_lines[b])               -
+                lossy_lines_by_bus.lost_into(m, b, t)                                 -
                 m.Demand[b,t]                                                         -
                 sum(m.PowerConsumed[gen,t] for gen in gens_at_node[b])                -
                 m.LoadShiftUp[b,t]                                                    -
@@ -462,12 +470,14 @@ class DC_PowerFlow_TrafoFlex(object):
             rule=lambda m,l,t: m.ActivePower[l,t] == m.B[l]*(m.V_angle[line_start[l],t] - m.V_angle[line_end[l],t])
         )
        
+        lossy_lines_by_bus = ntc_line_losses.add_directional_flows(self.model, self.ntc_loss_factor, line_start, line_end)
         self.model.NodalConstraint = Constraint(
             self.model.Buses,
             self.model.TimePeriods,
             rule=lambda m,b,t: - sum(m.ActivePower[l,t] for l in node_start_lines[b]) +
                 sum((1 -loss_factor[l]) * m.ActivePower[l,t] if type[l] == 'DC' 
                     else m.ActivePower[l,t] for l in node_end_lines[b])               -
+                lossy_lines_by_bus.lost_into(m, b, t)                                 -
                 m.Demand[b,t]                                                         -
                 sum(m.PowerConsumed[gen,t] for gen in gens_at_node[b])                -
                 m.LoadShiftUp[b,t]                                                    -

@@ -51,6 +51,7 @@ from .reserves import Reserves
 from .save_results import ExportSettingsError, SaveResults
 from .save_results import saveVarParDuals, saveSelectedStats, saveMappingFiles, saveFleetCapacityDuals, saveMinLocalGenDuals
 from .system_state import DEFAULT_RESOLVE_SOLVER_OPTIONS, DEFAULT_SOLVER_OPTIONS, SystemState, solver_parameters
+from .winter_net_import import WINTER_NET_IMPORT_TARGET_NAME, winter_net_import_limit
 
 from . import fleet_capacity
 from . import matrix_handover
@@ -133,6 +134,10 @@ class Config():
 
     targetRES: float | None = None
     """Total Swiss RES target in TWh"""
+
+    winterNetImport: float | None = None
+    """Limit on Swiss net imports over the winter half-year in TWh. A value replaces the database target; None reads it.
+    Runs shorter than a full year set it to 0, which switches the limit off."""
     
     targetRESPV: float = 0.0
     """Total Swiss RES target in TWh to be covered by solar rooftop PV installations"""
@@ -675,6 +680,7 @@ class DataImport(object):
             self.targets.append(row[1].to_dict())
         logging.debug("In DataImport, iterated through Targets_DataFrame to fill self.targets")
         
+        database_winter_net_import = None
         for target in self.targets:
             if target["TargetName"] == "H2_Demand_inCH_Target":
                 config.targetH2 = target['Value']
@@ -701,14 +707,12 @@ class DataImport(object):
                 self.CH4profileId = target['idProfile']
             elif target["TargetName"] == "CO2-capt_inCH_Target":
                 config.targetCO2 = target['Value']
-            elif target["TargetName"] == "NetImport_WinterHalf_Target":
-                if config.timeperiods != 8760: #if not annual time resolution
-                    config.winterNetImport = 0
-                    logging.warning("In DataImport, winterNetImport target is set to 0 because timeperiods != 8760 (timeperiods is e.g. 168 for debugging)")
-                else:
-                    config.winterNetImport = target["Value"]
+            elif target["TargetName"] == WINTER_NET_IMPORT_TARGET_NAME:
+                database_winter_net_import = target["Value"]
             elif target["TargetName"] == "NetImport_Annual_Target":
                 config.annualNetImport = target["Value"]
+        config.winterNetImport = winter_net_import_limit(
+            config.winterNetImport, database_winter_net_import, config.timeperiods)
         logging.debug("In DataImport, loaded targets from database")
                 #write a warning that there is a target that is not recorded ... 
         print('-----Data for User Defined Targets---------------')
@@ -718,7 +722,7 @@ class DataImport(object):
         print('    2.3) H2 production target from db is %d' %(config.targetH2)+' tonne_H2')
         print('    2.4) CO2 capture target from db is %d' %(config.targetCO2)+' tonne_CO2')
         print('    2.5) Annual Net Import target from db is %d' %(config.annualNetImport)+' TWh')
-        print('    2.6) Winter Net Import target from db is %d' %(config.annualNetImport)+' TWh')
+        print('    2.6) Winter Net Import target is %d' %(config.winterNetImport)+' TWh')
         #print('....Warning: CO2 capture target is currently not supported.')
         print('....Warning: CH4 (non-domestic) and H2 (domestic) production targets are currently not supported.')
         print('-------------------------------------------------')

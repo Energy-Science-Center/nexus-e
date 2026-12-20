@@ -13,7 +13,9 @@ from pyomo.repn import generate_standard_repn
 
 from plugins.centiv.cgep import matrix_handover, ntc_line_losses
 from plugins.centiv.cgep.dc_pf_trafo_flex import DC_PowerFlow_TrafoFlex
-from plugins.centiv.cgep.ntc_line_losses import InvalidLossFactor, LossesWithCandidateLines, LossyLinesByBus
+from plugins.centiv.cgep.ntc_line_losses import (
+    BorderLineNotFromSwissSide, InvalidLossFactor, LossesWithCandidateLines, LossyLinesByBus,
+)
 from plugins.centiv.cgep.system_state import SystemState
 
 # Three lines on three buses: 0 -> 1 and 2 -> 0 lose energy, 1 -> 2 does not.
@@ -58,12 +60,18 @@ def ntc_line(name: str, loss_factor: float | None) -> dict[str, object]:
     return {'LineName': name, 'loss_factor': loss_factor}
 
 
+def line_between_buses(name: str, from_bus: str, to_bus: str, from_country: str, to_country: str) -> dict[str, object]:
+    """Return a line row as DataImport reads it from the database, with only the fields the border check reads."""
+    return {'LineName': name, 'FromBusName': from_bus, 'ToBusName': to_bus,
+            'FromCountry': from_country, 'ToCountry': to_country}
+
+
 def two_bus_market(demand_pu: dict[int, float], cost_per_unit: dict[int, float],
                    ntc_loss_factor: dict[int, float]) -> ConcreteModel:
     """Return CentIv's market on buses 0 and 1, joined by NTC line 0 from bus 0 to bus 1; generator g is at bus g."""
     state = SystemState(num_generators=2, num_snaphots=1)
     power_flow = DC_PowerFlow_TrafoFlex(state, num_nodes=2, lines=[0], no_load_shift_buses=[0, 1],
-                                        ntc_loss_factor=ntc_loss_factor)
+                                        ntc_loss_factor=ntc_loss_factor, count_winter_imports_after_line_losses=False)
     power_flow.set_dc_bus(bus_demand={bus: [demand_pu[bus] * BASE_MVA] for bus in (0, 1)}, slack_bus=0,
                           baseMVA=BASE_MVA)
     # An NTC line has no reactance; set_line takes one for every line
@@ -226,6 +234,56 @@ class TestLossyLinesByBus:
 
         # Assert
         assert lost_power == 0
+
+
+class TestNetExportAtLineStart:
+    @pytest.mark.parametrize("line", sorted(LOSS_FACTOR))
+    def test_lossy_line_takes_forward_flow_in_full_and_delivers_backward_flow_after_its_loss(self, line: int) -> None:
+        # Arrange
+        model = three_line_model()
+        ntc_line_losses.add_directional_flows(model, LOSS_FACTOR, LINE_START, LINE_END)
+
+        # Act
+        net_export = ntc_line_losses.net_export_at_line_start(model, LOSS_FACTOR, line, 0)
+
+        # Assert
+        assert coefficient_by_variable_name(net_export) == pytest.approx(
+            {f'NTCFlowForward[{line},0]': 1.0, f'NTCFlowBackward[{line},0]': -(1 - LOSS_FACTOR[line])})
+
+    def test_line_without_a_loss_factor_counts_its_net_flow(self) -> None:
+        # Arrange: line 1 has no loss factor
+        model = three_line_model()
+        ntc_line_losses.add_directional_flows(model, LOSS_FACTOR, LINE_START, LINE_END)
+
+        # Act
+        net_export = ntc_line_losses.net_export_at_line_start(model, LOSS_FACTOR, 1, 0)
+
+        # Assert
+        assert coefficient_by_variable_name(net_export) == {'ActivePower[1,0]': 1}
+
+
+class TestRequireBorderLinesStartOnSwissSide:
+    def test_line_starting_at_a_bus_a_swiss_line_reaches_passes(self) -> None:
+        # Arrange: CH_any_bus -> FR_X_any (a Swiss line), then FR_X_any -> FR_any (the counted border line)
+        lines = [line_between_buses('any_swiss_line', 'CH_any_bus', 'FR_X_any', 'CH', 'FR'),
+                 line_between_buses('any_border_line', 'FR_X_any', 'FR_any', 'FR', 'FR')]
+
+        # Act
+        ntc_line_losses.require_border_lines_start_on_swiss_side(lines, border_line_ids=[1])
+
+        # Assert: no exception was raised
+
+    def test_line_starting_abroad_raises_naming_it(self) -> None:
+        # Arrange: the counted line runs from the neighbour's bus to the bus Switzerland reaches
+        lines = [line_between_buses('any_swiss_line', 'CH_any_bus', 'FR_X_any', 'CH', 'FR'),
+                 line_between_buses('any_reversed_border_line', 'FR_any', 'FR_X_any', 'FR', 'FR')]
+        expected_message = ("winter_net_import_after_line_losses = True counts imports at the start bus of each "
+                            "border line, but these border lines do not start at a bus reached from Switzerland: "
+                            "['any_reversed_border_line']")
+
+        # Act & Assert
+        with pytest.raises(BorderLineNotFromSwissSide, match=re.escape(expected_message)):
+            ntc_line_losses.require_border_lines_start_on_swiss_side(lines, border_line_ids=[1])
 
 
 class TestHourlyLossesPerUnit:

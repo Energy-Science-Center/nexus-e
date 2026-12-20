@@ -8,7 +8,7 @@ from plugins.centiv.cgep.create_scenario_fast import CentIvModule, Config
 from plugins.centiv.cgep.hydro_october_level import InvalidOctoberLevelFraction, OctoberLevelNeedsConventionalHydro
 from plugins.centiv.cgep.hydro_reserve import InvalidReserveSetting, ReserveNeedsConventionalHydro
 from plugins.centiv.cgep.matrix_handover import SolverSettingsError
-from plugins.centiv.cgep.ntc_line_losses import LossesWithSingleElectricNode
+from plugins.centiv.cgep.ntc_line_losses import LossesWithSingleElectricNode, WinterImportAfterLossesWithoutLosses
 from plugins.centiv.cgep.save_results import ExportSettingsError
 
 INTEGER_SETTINGS = ["continvest_required", "continvestnuclear_required", "contnuclear_required"]
@@ -108,6 +108,25 @@ class TestConfigNtcLineLosses:
 
         # Assert
         assert config.force_line_losses_ntc
+
+    def test_winter_import_after_losses_without_losses_raises(self) -> None:
+        # Arrange
+        expected_message = ("winter_net_import_after_line_losses = True needs force_line_losses_ntc = True: without "
+                            "NTC losses, imports are the same before and after them.")
+
+        # Act & Assert
+        with pytest.raises(WinterImportAfterLossesWithoutLosses, match=re.escape(expected_message)):
+            Config(winter_net_import_after_line_losses=True, force_line_losses_ntc=False)
+
+    def test_winter_import_after_losses_with_losses_is_accepted(self) -> None:
+        # Arrange
+        after_loss_settings = {"winter_net_import_after_line_losses": True, "force_line_losses_ntc": True}
+
+        # Act
+        config = Config(**after_loss_settings)
+
+        # Assert
+        assert config.winter_net_import_after_line_losses
 
 
 class TestConfigSolverSettings:

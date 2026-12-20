@@ -139,6 +139,10 @@ class Config():
     winterNetImport: float | None = None
     """Limit on Swiss net imports over the winter half-year in TWh. A value replaces the database target; None reads it.
     Runs shorter than a full year set it to 0, which switches the limit off."""
+
+    winter_net_import_after_line_losses: bool = False
+    """Needs force_line_losses_ntc = True; raises otherwise. If True, the winterNetImport limit counts imports as they
+    arrive at the Swiss side of each border line, after its NTC loss; if False, as they are sent."""
     
     targetRESPV: float = 0.0
     """Total Swiss RES target in TWh to be covered by solar rooftop PV installations"""
@@ -391,6 +395,10 @@ class Config():
             raise ntc_line_losses.LossesWithSingleElectricNode(
                 "force_line_losses_ntc = True needs single_electric_node = False: the single-node CH balance sums "
                 "the border lines itself, without NTC losses.")
+        if self.winter_net_import_after_line_losses and not self.force_line_losses_ntc:
+            raise ntc_line_losses.WinterImportAfterLossesWithoutLosses(
+                "winter_net_import_after_line_losses = True needs force_line_losses_ntc = True: without NTC losses, "
+                "imports are the same before and after them.")
         if self.rescale_model_before_solve and not self.pass_model_to_gurobi_as_matrix:
             raise matrix_handover.SolverSettingsError(
                 "rescale_model_before_solve = True needs pass_model_to_gurobi_as_matrix = True: "
@@ -2935,6 +2943,8 @@ class DataImport(object):
         no_loadshift_buses_test = [k for k in range(len(self.bus_id))]
         ntc_loss_factor = (ntc_line_losses.loss_factor_by_lossy_line(self.lines, lines_NTC, candidate_lines)
                            if config.force_line_losses_ntc else {})
+        if config.winter_net_import_after_line_losses and config.winterNetImport != 0:
+            ntc_line_losses.require_border_lines_start_on_swiss_side(self.lines, cross_border_lines_CH)
         print('-----Transmission Expansion----------------------')
         if candidate_lines:
             print('.... Detected candidate lines in the network. Turning on transmission expansion planning...')
@@ -2947,7 +2957,7 @@ class DataImport(object):
             else:
                 lines = self.line_id
 
-            DCPF = DC_PowerFlow_TrafoFlex(opt, num_nodes = len(self.bus_id), lines=lines, no_load_shift_buses=[], ntc_loss_factor=ntc_loss_factor) # no_loadshift_buses_test
+            DCPF = DC_PowerFlow_TrafoFlex(opt, num_nodes = len(self.bus_id), lines=lines, no_load_shift_buses=[], ntc_loss_factor=ntc_loss_factor, count_winter_imports_after_line_losses=config.winter_net_import_after_line_losses) # no_loadshift_buses_test
             #DCPF = DC_PowerFlow_Trafo(opt, num_nodes = len(self.bus_id), num_lines=len(self.line_id))
 
         print('-------------------------------------------------')

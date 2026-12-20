@@ -28,9 +28,10 @@ class DC_PowerFlow_TrafoFlex(object):
     """
     
     def __init__(self, state: SystemState, num_nodes: int, lines: list[int], no_load_shift_buses: list[int],
-                 ntc_loss_factor: dict[int, float]) -> None:
+                 ntc_loss_factor: dict[int, float], count_winter_imports_after_line_losses: bool) -> None:
         """ntc_loss_factor holds the loss factor of each lossy NTC line (Config.force_line_losses_ntc), {} for none;
-        both nodal balances subtract the losses delivered into each bus."""
+        both nodal balances subtract the losses delivered into each bus. count_winter_imports_after_line_losses
+        is Config.winter_net_import_after_line_losses, read by set_net_winter_import_limit."""
         num_snaphots = state.num_snaphots
         self.num_snaphots = num_snaphots
         self.state = state
@@ -38,6 +39,7 @@ class DC_PowerFlow_TrafoFlex(object):
         self.num_nodes = num_nodes
         self.num_lines = len(lines)
         self.ntc_loss_factor = ntc_loss_factor
+        self.count_winter_imports_after_line_losses = count_winter_imports_after_line_losses
         self.model.Buses = RangeSet(0, num_nodes - 1)
         self.model.Lines = Set(initialize=lines)
         
@@ -506,12 +508,15 @@ class DC_PowerFlow_TrafoFlex(object):
             rule=lambda m: sum(m.ActivePower[l,t] * tpRes for l in BORDERLINES for t in m.TimePeriods) == 0)
     
     def set_net_winter_import_limit(self, BORDERLINES, tpRes, netImportLimit, baseMVA):
+        """Limit CH's net import over January-March and October-December to netImportLimit TWh. With
+        count_winter_imports_after_line_losses, each border line counts at its start bus, after its NTC loss."""
         self.model.JFMTimePeriods = RangeSet(0, (round((90/tpRes))*24)-1)  #Jan + Feb + Mar = 90 days
         self.model.ONDTimePeriods = RangeSet(self.num_snaphots-(round((92/tpRes))*24), self.num_snaphots-1)  #Oct + Nov + Dec = 92 days
+        counted_loss_factor = self.ntc_loss_factor if self.count_winter_imports_after_line_losses else {}
         self.model.EqualWinterExportImportCon = Constraint(
             rule=lambda m:
-                sum(m.ActivePower[l,t] * tpRes for l in BORDERLINES for t in m.JFMTimePeriods)
-                + sum(m.ActivePower[l,t] * tpRes for l in BORDERLINES for t in m.ONDTimePeriods)
+                sum(ntc_line_losses.net_export_at_line_start(m, counted_loss_factor, l, t) * tpRes for l in BORDERLINES for t in m.JFMTimePeriods)
+                + sum(ntc_line_losses.net_export_at_line_start(m, counted_loss_factor, l, t) * tpRes for l in BORDERLINES for t in m.ONDTimePeriods)
                 >= (-(1e6 / baseMVA) * netImportLimit))
 
     def set_RES_target_DistIv(self, GENS_biomass_and_geothermal, GENS_candidates, GENS_PV_existing, GENS_wind_existing, res_target, tpResolution, baseMVA, oversize_factor: float = 1.0):

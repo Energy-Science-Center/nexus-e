@@ -30,6 +30,14 @@ class InvalidLossFactor(NtcLineLossError):
     """An NTC line's loss factor is missing or outside [0, 1)."""
 
 
+class WinterImportAfterLossesWithoutLosses(NtcLineLossError):
+    """winter_net_import_after_line_losses is on but force_line_losses_ntc is off."""
+
+
+class BorderLineNotFromSwissSide(NtcLineLossError):
+    """A line the winter import limit counts does not start at a bus that a Swiss line reaches."""
+
+
 @dataclass(frozen=True)
 class LossyLinesByBus:
     """Lossy NTC lines grouped by the bus their flow is delivered to."""
@@ -105,6 +113,31 @@ def add_directional_flows(model: ConcreteModel, loss_factor: dict[int, float], l
         forward_into[line_end[line]].append(line)
         backward_into[line_start[line]].append(line)
     return LossyLinesByBus(forward_into=dict(forward_into), backward_into=dict(backward_into))
+
+
+def require_border_lines_start_on_swiss_side(lines: list[dict[str, object]], border_line_ids: list[int]) -> None:
+    """Raise BorderLineNotFromSwissSide unless every counted border line starts at a bus that a line from a Swiss
+    bus reaches: net_export_at_line_start measures at the start bus, so that bus must be the Swiss side."""
+    buses_reached_from_switzerland = (
+        {line['ToBusName'] for line in lines if line['FromCountry'] == 'CH' and line['ToCountry'] != 'CH'}
+        | {line['FromBusName'] for line in lines if line['ToCountry'] == 'CH' and line['FromCountry'] != 'CH'})
+    lines_not_from_swiss_side = [lines[line_id]['LineName'] for line_id in border_line_ids
+                                 if lines[line_id]['FromBusName'] not in buses_reached_from_switzerland]
+    if lines_not_from_swiss_side:
+        raise BorderLineNotFromSwissSide(
+            f"winter_net_import_after_line_losses = True counts imports at the start bus of each border line, but "
+            f"these border lines do not start at a bus reached from Switzerland: {lines_not_from_swiss_side}")
+
+
+def net_export_at_line_start(model: ConcreteModel, loss_factor: dict[int, float], line: int,
+                             hour: int) -> NumericValue:
+    """Return the power (per unit) leaving the line's start bus minus the power the line delivers to it.
+
+    A lossy NTC line takes its forward flow from its start bus in full and delivers (1 - loss factor) of its
+    backward flow to it; a line without a loss factor counts its ActivePower."""
+    if line in loss_factor:
+        return model.NTCFlowForward[line, hour] - (1 - loss_factor[line]) * model.NTCFlowBackward[line, hour]
+    return model.ActivePower[line, hour]
 
 
 def hourly_losses_per_unit(model: ConcreteModel, line: int) -> np.ndarray:

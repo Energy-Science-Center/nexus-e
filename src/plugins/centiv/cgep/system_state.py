@@ -13,7 +13,7 @@ SolverOptions = Mapping[str, float | int | str]
 # Gurobi parameters of the two linear solves. A study can replace single entries
 # through Config.solver_options and Config.resolve_solver_options.
 DEFAULT_SOLVER_OPTIONS: dict[str, float | int | str] = {
-    "BarConvTol": 1e-4,
+    "BarConvTol": 1e-6,  # at 1e-4, prices and small investments are not yet settled
     "Method": 2,  # barrier
     "Aggregate": 1,  # presolve: moderate constraint aggregation
     "Crossover": 0,
@@ -25,6 +25,14 @@ DEFAULT_RESOLVE_SOLVER_OPTIONS: dict[str, float | int | str] = {
     **DEFAULT_SOLVER_OPTIONS,
     "ResultFile": "test_2018_LP.ilp",
 }
+
+
+def solver_parameters(
+    threads: int, defaults: SolverOptions, overrides: SolverOptions | None,
+) -> dict[str, float | int | str]:
+    """Return the Gurobi parameters of a solve: Threads, then the defaults replaced entry by entry by the overrides."""
+    return {"Threads": threads, **defaults, **(overrides or {})}
+
 
 class SystemState:
     def __init__(self, num_generators, num_snaphots):
@@ -243,8 +251,7 @@ class SystemState:
     def _configure_solver(self, threads: int, defaults: SolverOptions, overrides: SolverOptions | None):
         """Create the solver with the default parameters, replaced entry by entry by the overrides."""
         opt = SolverFactory(self.solver)
-        opt.options["Threads"] = threads
-        for name, setting in {**defaults, **(overrides or {})}.items():
+        for name, setting in solver_parameters(threads, defaults, overrides).items():
             opt.options[name] = setting
         return opt
 

@@ -3,6 +3,7 @@
 # Except this file
 !.gitignore
 # Except these default playlists
+!add_unit.toml
 !base.toml
 !centiv_2020_2030_2040_2050.toml
 !centiv_2020_2050.toml
@@ -11,6 +12,7 @@
 !climate_processor.toml
 !end_to_end_test.toml
 !export_results.example.toml
+!fix_installed_capacity.toml
 !nothing.toml
 !postprocess_only.toml
 !pv_data_nc_to_csv_converter.toml
@@ -18,6 +20,7 @@
 !scen_up_EU_noEVFlex.toml
 !scen_up_EU_EVFlex.toml
 !update_inv_costs.toml
+!update_ntc.toml
 !upload_hydro_cascade.toml
 !upload_res_data_example.toml
 !upload_scenario.toml

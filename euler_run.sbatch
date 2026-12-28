@@ -2,8 +2,9 @@
 #SBATCH --job-name=change_me
 #SBATCH --account=change_me
 #SBATCH --ntasks=1
-#SBATCH --cpus-per-task=8
-#SBATCH --mem-per-cpu=62500
+#SBATCH --cpus-per-task=16
+#SBATCH --mem-per-cpu=16000
+#SBATCH --tmp=10G
 #SBATCH --time=100:00:00
 #SBATCH --output=/cluster/home/%u/Euler_logs/output_%j.log
 #SBATCH --error=/cluster/home/%u/Euler_logs/error_%j.log
@@ -31,6 +32,11 @@
 #   1. Change the parameters at the top of this file (the #SBATCH lines) as you
 #      see fit. Especially, keeping --account=change_me won't work.
 #      NEVER COMMIT the specific --account values you use.
+#      --cpus-per-task: keep it equal to the centiv parameter "threads" (default 16).
+#      --mem-per-cpu: memory per core in MB. 16 x 16000 MB = 256 GB fits a full-year run
+#      (measured peak: 216 GB). Raise it for a larger model, or when
+#      pass_model_to_gurobi_as_matrix is off (measured peak: 336 GB).
+#      --tmp: space on the node's local disk for the Python environment (1.3 GB).
 #
 #   2. Edit modules_playlists/euler_run.config.local with your settings:
 #      - JOBS: Array of "database|playlist" pairs to run
@@ -77,7 +83,8 @@
 #   3. Each job:
 #      - Creates scratch directory: /cluster/scratch/$USER/run_${SLURM_JOB_ID}/
 #      - Copies from repository path (default: ~/repos/nexus-e-framework/):
-#          * The whole folder except any .git folder 
+#          * The whole folder except any .git and .venv folder
+#      - Builds the Python environment on the node's local disk, from your uv cache
 #      - Patches config.toml to set:
 #          * database name in [data_context].name
 #          * playlist name in [modules].playlist_name
@@ -271,7 +278,7 @@ echo "Logged job start to manifest with log paths"
 cd "$REPO_PATH" || { echo "Repo not found at $REPO_PATH"; exit 1; }
 
 # cp -r ./ "$SCRATCH_DIR/nexus-e-framework"
-rsync -a ./ $SCRATCH_DIR/nexus-e-framework --exclude .git
+rsync -a ./ $SCRATCH_DIR/nexus-e-framework --exclude .git --exclude .venv
 find . -maxdepth 1 -type f -exec cp {} "$SCRATCH_DIR/nexus-e-framework" \;
 
 
@@ -290,7 +297,14 @@ if [[ ! -f "$CONFIG" ]]; then
   exit 3
 fi
 
-# Update virtual environment
+# Build the virtual environment on the node's local disk: its 40,000 files would count
+# against the file quota of scratch. Slurm deletes $TMPDIR when the job ends.
+if [[ -z "${TMPDIR:-}" ]]; then
+  echo "ERROR: TMPDIR is not set. Keep the line '#SBATCH --tmp' at the top of this file" >&2
+  exit 3
+fi
+export UV_PROJECT_ENVIRONMENT="$TMPDIR/venv"
+export UV_LINK_MODE=copy
 uv sync --offline --extra matlab
 
 uv run nexus-e config --file $CONFIG --data_context name $DATABASE

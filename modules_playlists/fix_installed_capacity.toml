@@ -1,0 +1,35 @@
+# Copy the scenario database, fix the installed capacity of chosen units in the
+# copy, then run CentIv for 2040. Fixed units can no longer be built: check that
+# no RES or rooftop PV target needs more than they produce (CentIv raises).
+[[modules]]
+name = "copy_database"
+[modules.parameters]
+user_initials = "XX"
+
+
+[[modules]]
+name = "fix_installed_capacity"
+[modules.parameters]
+# Required: a CSV in the format of the example. The example values are
+# illustrative only, so the line stays commented until you point it at your own.
+# capacities_file = "src/plugins/fix_installed_capacity/example_capacities.csv"
+dry_run = false
+
+
+# Run CentIv for year 2040
+[[modules]]
+name = "centiv"
+[modules.parameters]
+idScenario = 4
+
+
+[[modules]]
+name = "postprocess"
+[modules.parameters]
+centiv = true
+move_to_mysql = true
+
+
+[[modules]]
+name = "delete_database_copies"
+[modules.parameters]

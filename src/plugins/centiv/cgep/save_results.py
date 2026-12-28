@@ -5,9 +5,11 @@ import pandas as pd
 import pyarrow as pa
 import pyarrow.parquet as pq
 import pyomo.environ as pyo
+from pyomo.opt import SolverStatus, TerminationCondition
 import logging
 
 import plugins.centiv.cgep.fleet_capacity as fleet_capacity
+import plugins.centiv.cgep.matrix_handover as matrix_handover
 import plugins.centiv.cgep.min_local_gen as min_local_gen
 
 LABELLED_SUFFIX = "_labelled"
@@ -22,9 +24,35 @@ labelled table: the older all-string transcriptions are also .parquet, so the fi
 extension cannot tell the two apart."""
 
 
+class ExportSettingsError(ValueError):
+    """The export_* settings would leave results that are written nowhere."""
+
+
 class SaveResults:
-    def __init__(self, results_folder: str):
+    def __init__(self, results_folder: str, export_excel: bool) -> None:
         self.__results_folder = results_folder
+        self.__export_excel = export_excel
+
+    def saveExcelOrParquet(
+        self, table_to_write: pd.DataFrame, filename_stem: str, sheet_name: str = "Sheet1",
+    ) -> None:
+        """Write a table that CentIv writes in one file only: as <stem>.xlsx, or, when
+        export_excel is False, as <stem>.parquet with the index as column 0. A repeated
+        column name gets the ending pd.read_excel gives it: 0, 0.1, 0.2."""
+        if self.__export_excel:
+            with pd.ExcelWriter(os.path.join(self.__results_folder, f"{filename_stem}.xlsx"),
+                                engine="xlsxwriter") as writer:
+                table_to_write.to_excel(writer, sheet_name=sheet_name)
+            return
+        frame_with_index = table_to_write.reset_index()
+        # parquet column names are strings; CentIv heads nodal and branch columns with integer ids
+        column_names = pd.Series([str(column) for column in frame_with_index.columns])
+        repeat_counts = column_names.groupby(column_names).cumcount()
+        frame_with_index.columns = column_names.where(
+            repeat_counts == 0, column_names + "." + repeat_counts.astype(str))
+        frame_with_index.to_parquet(os.path.join(self.__results_folder, f"{filename_stem}.parquet"),
+                                    index=False, compression="zstd")
+
     def saveLoadGenerationTimeseriesNames_Excel(self, ts, filename, sheet_name, row1, row2):
         df = pd.DataFrame(ts)
         df_row1 = pd.DataFrame(row1)
@@ -97,54 +125,18 @@ class SaveResults:
             header=True
         )  
         
-    def savePriceTimeseries(self, ts, filename, column = None, sheet_name = None):
-        if column and sheet_name:
-            df = pd.DataFrame(ts, columns = [column])
-            writer = pd.ExcelWriter(
-                os.path.join(
-                    self.__results_folder,
-                    filename
-                ),
-                engine='xlsxwriter'
-            )
-            df.to_excel(writer, sheet_name=sheet_name)
-            writer.close()
-        else:
-            df = pd.DataFrame(ts)
-            writer = pd.ExcelWriter(
-                os.path.join(
-                    self.__results_folder,
-                    filename
-                ),
-                engine='xlsxwriter'
-            )
-            df.to_excel(writer, sheet_name='CHF_per_MWh')
-            writer.close()    
+    def savePriceTimeseries(self, ts, filename):
+        df = pd.DataFrame(ts)
+        writer = pd.ExcelWriter(
+            os.path.join(
+                self.__results_folder,
+                filename
+            ),
+            engine='xlsxwriter'
+        )
+        df.to_excel(writer, sheet_name='CHF_per_MWh')
+        writer.close()
             
-    def saveScalars_Excel(self, ts, filename, column, sheet_name):
-        df = pd.DataFrame(ts, columns = [column])
-        writer = pd.ExcelWriter(
-            os.path.join(
-                self.__results_folder,
-                filename
-            ),
-            engine='xlsxwriter'
-        )
-        df.to_excel(writer, sheet_name=sheet_name)
-        writer.close()  
-    
-    def saveExportsImports_Excel(self, ts, filename, column, sheet_name):
-        df = pd.DataFrame(ts, columns=column)
-        writer = pd.ExcelWriter(
-            os.path.join(
-                self.__results_folder,
-                filename
-            ),
-            engine='xlsxwriter'
-        )
-        df.to_excel(writer, sheet_name=sheet_name)
-        writer.close()  
-        
     def saveExportsImportsMultiple_Excel(self, df_list, sheet_list, file_name):
         writer = pd.ExcelWriter(
             os.path.join(
@@ -182,7 +174,8 @@ class SaveResults:
         it, then one float64 column per generator/bus/branch -- and the column labels
         as JSON under the `centiv_labels` metadata key (a parquet column has one
         type, so the xlsx's label rows cannot sit above the data). Labels match data
-        columns BY KEY; an unlabelled data column raises.
+        columns BY KEY; an unlabelled data column raises. No series (e.g. no candidate
+        battery once all are closed) writes no file.
 
         series_by_column: hourly values keyed by the model's integer object ids.
         unit: e.g. 'MWh'; None omits the key (absence = unknown, not a default).
@@ -193,6 +186,9 @@ class SaveResults:
         write_columns_without_data: False drops the labelled columns with no series;
             True keeps them as NaN, matching the xlsx of the same data.
         """
+        if not series_by_column:
+            logging.info("%s: no series to write, so no labelled parquet.", filename)
+            return
         hours = len(next(iter(series_by_column.values())))
         # Unwrap: every label set becomes a plain {column id: value} dict.
         label_map_by_name = {name: wrapped[0] for name, wrapped in labels_by_name.items()}
@@ -304,6 +300,7 @@ def saveVarParDuals(model: pyo.ConcreteModel, results_folder: str, export_duals_
         "EqualWinterExportImportCon",  # cross-border lines *
         "CO2Limit",  # CO2 emissions *
         "RESCon",  # Swiss RES target (CHF/MWh premium) *
+        "HydroReserveCon",  # Swiss hydro reserve floor, see hydro_reserve.py
 
         # "storage_soc_limit",
         # "lineATClimit",
@@ -588,7 +585,8 @@ def _createReverseMapping(mapping_df, id_col, value_col):
     return result_df
 
 def saveSelectedStats(opt, duration_log_dict: dict[str, float], results_folder: str,
-                      run_settings: dict[str, str | int | bool]) -> None:
+                      run_settings: dict[str, str | int | bool],
+                      handover_report: matrix_handover.SolveReport | None) -> None:
     """
     Save selected statistics of the model, the run's own settings, and the duration log.
 
@@ -608,16 +606,33 @@ def saveSelectedStats(opt, duration_log_dict: dict[str, float], results_folder: 
         The folder where the CSV files will be saved.
     run_settings : dict
         The run's own configuration - at minimum which stage wrote this folder.
+    handover_report : matrix_handover.SolveReport or None
+        Gurobi's figures of the last solve when it went through the matrix hand-over;
+        None when it went through Pyomo, whose results are in opt.results.
     """
     model = opt.model
     results = opt.results
+    if handover_report is not None:
+        # matrix_handover.solve raises unless Gurobi ends optimal
+        solve_stats = {
+            "Termination_Condition": str(TerminationCondition.optimal),
+            "Solver_Status": str(SolverStatus.ok),
+            "Objective_Value": handover_report.objective_value,
+            "solve_time": handover_report.runtime_s,
+            "barrier_iterations": handover_report.barrier_iterations,
+        }
+    else:
+        solve_stats = {
+            "Termination_Condition": str(results.solver.termination_condition) if results else None,
+            "Solver_Status": str(results.solver.status) if results else None,
+            "Objective_Value": pyo.value(model.obj) if hasattr(model, 'obj') else None,
+            "solve_time": results.solver.wallclock_time if results else None,
+            "barrier_iterations": None,  # Pyomo's results hold no iteration count
+        }
 
     selected_stats = dict(run_settings)
+    selected_stats.update(solve_stats)
     selected_stats.update({
-        "Termination_Condition": str(results.solver.termination_condition) if results else None,
-        "Solver_Status": str(results.solver.status) if results else None,
-        "Objective_Value": pyo.value(model.obj) if hasattr(model, 'obj') else None,
-        "solve_time": getattr(results.solver, 'time', None) if results else None,
         "NO_Variables": len([v for v in model.component_data_objects(pyo.Var)]),
         "NO_Constraints": len([c for c in model.component_data_objects(pyo.Constraint)]),
     })

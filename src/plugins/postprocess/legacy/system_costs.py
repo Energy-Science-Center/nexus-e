@@ -8,6 +8,13 @@ import h5py
 from .Generation import group_n_rename, get_year_dic
 from ..results_context import get_years_simulated_by_centiv
 
+NEIGHBOR_NAMES = {"AT": "Austria", "DE": "Germany", "FR": "France", "IT": "Italy"}
+
+
+class BorderFlowsError(ValueError):
+    """Raised when the Swiss border flows are not one line per neighbouring country."""
+
+
 def read_generator_file():
     """
     read generator file to list all relevant technologies
@@ -46,6 +53,26 @@ def calculate_annuity(investment):
 
     annuity = (1 - 1 / (1 + r) ** system_lifetime) / r
     return investment / [annuity]
+
+
+def read_border_flows(centiv_results_path: str) -> pd.DataFrame:
+    """
+    Return the hourly flows over the Swiss borders (MW, positive = export), one column per
+    neighbour's name. CentIv heads each column with the number of its line in Data_lines.csv.
+    """
+    flows_file = "CrossBorderBranchFlows_hourly_CH_LP.xlsx"
+    border_flows = pd.read_excel(os.path.join(centiv_results_path, flows_file), index_col=0)
+    lines = pd.read_csv(
+        os.path.join(centiv_results_path, "mappings", "Data_lines.csv"), index_col=0, low_memory=False
+    )
+    line_countries = lines["FromCountry"].reindex(border_flows.columns).tolist()
+    if len(line_countries) != len(NEIGHBOR_NAMES) or set(line_countries) != set(NEIGHBOR_NAMES):
+        raise BorderFlowsError(
+            f"{flows_file} needs one line for each of {list(NEIGHBOR_NAMES)}, "
+            f"but its lines {border_flows.columns.tolist()} are in {line_countries}"
+        )
+    border_flows.columns = [NEIGHBOR_NAMES[country] for country in line_countries]
+    return border_flows
 
 
 def imports_and_exports_calculation(dir_path, year, investment_interval, output_path):
@@ -150,10 +177,8 @@ def imports_and_exports_calculation(dir_path, year, investment_interval, output_
     GW_to_MW = 1000
 
     # 1. Read hourly cross-border electricity flows between Switzerland and neighbors
-    border_flows = pd.read_excel(os.path.join(dir_path, 'CrossBorderBranchFlows_hourly_CH_LP.xlsx'),
-                                 index_col=0)
-    neighbor_countries = ['Germany', 'France', 'Italy', 'Austria']
-    border_flows.columns = neighbor_countries
+    border_flows = read_border_flows(dir_path)
+    neighbor_countries = border_flows.columns.tolist()
 
     # 2. Read hourly electricity prices for Switzerland and neighboring countries
     elec_prices = pd.read_csv(os.path.join(output_path, f'national_elecprice_hourly_c_{year}.csv'))

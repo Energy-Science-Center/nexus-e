@@ -41,6 +41,7 @@ Before using `euler_run.sbatch`, ensure you have:
 - SSH access to Euler cluster
 - Member of the `es_sansa` account (or update `#SBATCH --account` in the script)
 - `uv` package manager installed and accessible
+- All packages in your uv cache: run `uv sync --extra matlab` once in the repository on a login node, and again whenever `uv.lock` changes. Jobs build their Python environment from this cache (`~/.cache/uv`), without internet access.
 
 ### 2. Repository Setup
 
@@ -119,6 +120,7 @@ EMAIL_ADDRESS="your.email@ethz.ch"
 
 - Keep `--cpus-per-task` equal to the `threads` parameter of the `centiv` module (default 16).
 - Raise `--mem-per-cpu` for a larger model, for example one with thousands of PV candidates.
+- Keep `--tmp=10G`: each job builds its Python environment (1.3 GB) on the node's local disk.
 - If you do not need Excel files, set `export_excel = false` in the playlist to save about an hour per full-year run. Leave it on when the playlist also runs `postprocess` or `update_investments`.
 
 ### Step 4: Verify config.toml
@@ -186,8 +188,9 @@ sbatch euler_run.sbatch
         │ Each job independently:                │
         │ a. Creates scratch directory           │
         │    /cluster/scratch/$USER/run_$JOBID   │
-        │ b. Copies repo to scratch              │
-        │ c. Patches config.toml with DB/playlist│
+        │ b. Copies repo to scratch, no .venv    │
+        │ c. Builds .venv on the node's disk and │
+        │    patches config.toml with DB/playlist│
         │ d. Runs: uv run nexus_e/app.py         │
         │ e. Writes results to scratch           │
         │ f. Updates manifest file               │
@@ -197,9 +200,8 @@ sbatch euler_run.sbatch
 ### What Happens in Each Job
 
 1. **Scratch Directory**: Creates `/cluster/scratch/$USER/run_${SLURM_JOB_ID}/`
-2. **Copy Files**: Copies from `REPO_PATH`:
-   - Folders: `CentIv/`, `nexus_e/`, `Shared/`, `modules_playlists/`
-   - All top-level files including `config.toml`
+2. **Copy Files**: Copies everything in `REPO_PATH` except `.git` and `.venv`, about 800 files
+   - The Python environment has about 40,000 files. It is built on the node's local disk (`$TMPDIR`) instead, so it does not count against the file quota of scratch, and Slurm deletes it when the job ends
 3. **Patch config.toml**: Automatically sets:
    - If `create_a_copy = true`: `[scenario].original_name` = "database_name"
    - If `create_a_copy = false`: **both** `[scenario].original_name` AND `[scenario].copy_name` = "database_name"
@@ -333,6 +335,19 @@ nano modules_playlists/euler_run.config.local
 - **Database connection error**: Check credentials in `config.toml`
 - **Database doesn't exist**: Verify database name in `JOBS` array
 - **Playlist file missing**: Check `modules_playlists/playlist_name.toml` exists
+
+---
+
+### Problem: `uv sync` cannot find a package
+
+**Symptom:** The job fails within a minute, and the error log says that a package was not found in the cache because the network was disabled.
+
+**Solution:** Your uv cache does not hold all packages, for example after `uv cache clean`. Fill it on a login node and submit again (without `--reinstall`, uv downloads nothing when `.venv` is already complete):
+
+```bash
+cd ~/repos/nexus-e-framework
+uv sync --extra matlab --reinstall
+```
 
 ---
 

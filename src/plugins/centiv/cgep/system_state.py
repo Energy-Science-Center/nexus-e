@@ -13,7 +13,7 @@ SolverOptions = Mapping[str, float | int | str]
 # Gurobi parameters of the two linear solves. A study can replace single entries
 # through Config.solver_options and Config.resolve_solver_options.
 DEFAULT_SOLVER_OPTIONS: dict[str, float | int | str] = {
-    "BarConvTol": 1e-4,
+    "BarConvTol": 1e-6,  # at 1e-4, prices and small investments are not yet settled
     "Method": 2,  # barrier
     "Aggregate": 1,  # presolve: moderate constraint aggregation
     "Crossover": 0,

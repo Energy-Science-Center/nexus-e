@@ -7,9 +7,9 @@ from plugins.centiv.cgep.create_scenario_fast import Config
 import plugins.centiv.cgep.system_state as system_state
 from plugins.centiv.cgep.system_state import DEFAULT_RESOLVE_SOLVER_OPTIONS, DEFAULT_SOLVER_OPTIONS, SystemState
 
-# The Gurobi settings on master before they became configurable.
-MASTER_OPTIONS = {
-    "Threads": 2, "BarConvTol": 1e-4, "Method": 2, "Aggregate": 1, "Crossover": 0,
+# The Gurobi settings on master before they became configurable, except BarConvTol (1e-4 there).
+EXPECTED_OPTIONS = {
+    "Threads": 2, "BarConvTol": 1e-6, "Method": 2, "Aggregate": 1, "Crossover": 0,
     "BarHomogeneous": -1, "NumericFocus": 1,
 }
 SOLVES = [
@@ -32,17 +32,17 @@ def solver_options_used(monkeypatch, solve_method, objective_method, **kwargs):
 
 
 @pytest.mark.parametrize(("solve_method", "objective_method", "result_file"), SOLVES)
-def test_default_solver_options_are_the_master_settings(monkeypatch, solve_method, objective_method, result_file):
+def test_both_solves_use_the_default_solver_options(monkeypatch, solve_method, objective_method, result_file):
     used = solver_options_used(monkeypatch, solve_method, objective_method)
-    assert used == {**MASTER_OPTIONS, "ResultFile": result_file}
+    assert used == {**EXPECTED_OPTIONS, "ResultFile": result_file}
 
 
 @pytest.mark.parametrize(("solve_method", "objective_method", "result_file"), SOLVES)
 def test_solver_options_replace_single_defaults(monkeypatch, solve_method, objective_method, result_file):
     overrides = {"BarConvTol": 1e-8, "NumericFocus": 3, "ScaleFlag": 2}
     used = solver_options_used(monkeypatch, solve_method, objective_method, options=overrides)
-    assert used == {**MASTER_OPTIONS, "ResultFile": result_file, **overrides}
-    assert DEFAULT_SOLVER_OPTIONS["BarConvTol"] == DEFAULT_RESOLVE_SOLVER_OPTIONS["BarConvTol"] == 1e-4
+    assert used == {**EXPECTED_OPTIONS, "ResultFile": result_file, **overrides}
+    assert DEFAULT_SOLVER_OPTIONS["BarConvTol"] == DEFAULT_RESOLVE_SOLVER_OPTIONS["BarConvTol"] == 1e-6
 
 
 def test_config_uses_the_default_solver_options_unless_a_study_sets_them():

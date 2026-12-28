@@ -266,8 +266,9 @@ class Config():
     """Flag for whether we want to run the simulation with a single electric node (True) or not (False, that is, with multiple electric nodes based on DC load flow)"""
     # If activated, baseMVA will be set to 1, because not needed!
 
-    threads: int = 8
-    """Number of threads to use for solving in gurobi"""
+    threads: int = 16
+    """Number of threads Gurobi uses in both solves. Needs as many cores: on Euler, keep it equal to
+    --cpus-per-task in euler_run.sbatch; on a computer with fewer cores, set it lower."""
 
     solver_options: dict[str, float | int | str] = field(default_factory=dict)
     """Gurobi parameters for the main solve that replace entries of

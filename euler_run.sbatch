@@ -2,8 +2,8 @@
 #SBATCH --job-name=change_me
 #SBATCH --account=change_me
 #SBATCH --ntasks=1
-#SBATCH --cpus-per-task=8
-#SBATCH --mem-per-cpu=62500
+#SBATCH --cpus-per-task=16
+#SBATCH --mem-per-cpu=16000
 #SBATCH --time=100:00:00
 #SBATCH --output=/cluster/home/%u/Euler_logs/output_%j.log
 #SBATCH --error=/cluster/home/%u/Euler_logs/error_%j.log
@@ -31,6 +31,10 @@
 #   1. Change the parameters at the top of this file (the #SBATCH lines) as you
 #      see fit. Especially, keeping --account=change_me won't work.
 #      NEVER COMMIT the specific --account values you use.
+#      --cpus-per-task: keep it equal to the centiv parameter "threads" (default 16).
+#      --mem-per-cpu: memory per core in MB. 16 x 16000 MB = 256 GB fits a full-year run
+#      (measured peak: 216 GB). Raise it for a larger model, or when
+#      pass_model_to_gurobi_as_matrix is off (measured peak: 336 GB).
 #
 #   2. Edit modules_playlists/euler_run.config.local with your settings:
 #      - JOBS: Array of "database|playlist" pairs to run

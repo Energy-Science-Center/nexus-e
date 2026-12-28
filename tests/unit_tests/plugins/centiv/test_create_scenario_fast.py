@@ -1,5 +1,6 @@
 import gc
 import re
+from pathlib import Path
 from unittest.mock import Mock
 
 import pytest
@@ -89,6 +90,18 @@ class TestConfigOctoberLevelFraction:
 
 
 class TestConfigSolverSettings:
+    def test_default_threads_match_the_cores_of_the_euler_script(self) -> None:
+        # Arrange
+        euler_script = Path(__file__).parents[4] / "euler_run.sbatch"
+        cores = re.search(r"^#SBATCH --cpus-per-task=(\d+)$", euler_script.read_text(encoding="utf-8"), re.MULTILINE)
+
+        # Act
+        config = Config()
+
+        # Assert
+        assert cores is not None
+        assert config.threads == int(cores.group(1)) == 16
+
     def test_passes_the_model_as_a_matrix_and_rescales_by_default(self) -> None:
         # Arrange: a Config with every field at its default
 

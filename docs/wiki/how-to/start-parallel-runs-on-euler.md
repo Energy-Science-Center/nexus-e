@@ -113,7 +113,15 @@ EMAIL_ADDRESS="your.email@ethz.ch"
 - Each user can set their own email in their personal `euler_run.config.local` file
 - You'll receive an email for each job when it ends (success) or fails
 
-### Step 3: Verify config.toml
+### Step 3: Check cores and memory
+
+`euler_run.sbatch` asks for 16 cores and 256 GB per job, which fits a full-year run of the Swiss-European model.
+
+- Keep `--cpus-per-task` equal to the `threads` parameter of the `centiv` module (default 16).
+- Raise `--mem-per-cpu` for a larger model, for example one with thousands of PV candidates.
+- If you do not need Excel files, set `export_excel = false` in the playlist to save about an hour per full-year run. Leave it on when the playlist also runs `postprocess` or `update_investments`.
+
+### Step 4: Verify config.toml
 
 Check your `config.toml` has correct settings:
 

@@ -9,6 +9,7 @@ from plugins.centiv.cgep.create_scenario_fast import CentIvModule, Config
 from plugins.centiv.cgep.hydro_october_level import InvalidOctoberLevelFraction, OctoberLevelNeedsConventionalHydro
 from plugins.centiv.cgep.hydro_reserve import InvalidReserveSetting, ReserveNeedsConventionalHydro
 from plugins.centiv.cgep.matrix_handover import SolverSettingsError
+from plugins.centiv.cgep.ntc_line_losses import LossesWithSingleElectricNode, WinterImportAfterLossesWithoutLosses
 from plugins.centiv.cgep.save_results import ExportSettingsError
 
 INTEGER_SETTINGS = ["continvest_required", "continvestnuclear_required", "contnuclear_required"]
@@ -87,6 +88,46 @@ class TestConfigOctoberLevelFraction:
 
         # Assert
         assert config.hydro_october_level_fraction == out_of_range_fraction
+
+
+class TestConfigNtcLineLosses:
+    def test_line_losses_with_a_single_electric_node_raises(self) -> None:
+        # Arrange
+        expected_message = ("force_line_losses_ntc = True needs single_electric_node = False: the single-node CH "
+                            "balance sums the border lines itself, without NTC losses.")
+
+        # Act & Assert
+        with pytest.raises(LossesWithSingleElectricNode, match=re.escape(expected_message)):
+            Config(force_line_losses_ntc=True, single_electric_node=True)
+
+    def test_line_losses_on_a_network_of_several_nodes_are_accepted(self) -> None:
+        # Arrange
+        multi_node_settings = {"force_line_losses_ntc": True, "single_electric_node": False}
+
+        # Act
+        config = Config(**multi_node_settings)
+
+        # Assert
+        assert config.force_line_losses_ntc
+
+    def test_winter_import_after_losses_without_losses_raises(self) -> None:
+        # Arrange
+        expected_message = ("winter_net_import_after_line_losses = True needs force_line_losses_ntc = True: without "
+                            "NTC losses, imports are the same before and after them.")
+
+        # Act & Assert
+        with pytest.raises(WinterImportAfterLossesWithoutLosses, match=re.escape(expected_message)):
+            Config(winter_net_import_after_line_losses=True, force_line_losses_ntc=False)
+
+    def test_winter_import_after_losses_with_losses_is_accepted(self) -> None:
+        # Arrange
+        after_loss_settings = {"winter_net_import_after_line_losses": True, "force_line_losses_ntc": True}
+
+        # Act
+        config = Config(**after_loss_settings)
+
+        # Assert
+        assert config.winter_net_import_after_line_losses
 
 
 class TestConfigSolverSettings:

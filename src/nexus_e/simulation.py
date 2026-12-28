@@ -18,6 +18,9 @@ class Module(Protocol):
 class UnknownModule(Exception): ...
 
 
+class UnknownParameter(Exception): ...
+
+
 class ModuleFactory(ABC):
     @abstractmethod
     def __init__(self, settings: config.Config): ...
@@ -39,15 +42,22 @@ class CorePluginFactory(ModuleFactory):
         except ModuleNotFoundError:
             raise UnknownModule(module_config.name)
         plugin: Plugin = plugin_module.NexusePlugin
+        known_parameters = plugin.get_default_parameters()
+        unknown_parameters = sorted(set(module_config.parameters) - set(known_parameters))
+        if unknown_parameters:
+            raise UnknownParameter(
+                f"Module '{module_config.name}' does not accept the playlist parameters "
+                f"{unknown_parameters}. Known parameters: {sorted(known_parameters)}"
+            )
 
-        # Prepare plugin parameters
+        # Prepare plugin parameters; commons serve every module, so each keeps only its own
         parameters = {}
         parameters.update(self.settings.modules.commons)
         parameters.update(module_config.parameters)
         parameters = {
             key: value
             for key, value in parameters.items()
-            if key in plugin.get_default_parameters()
+            if key in known_parameters
         }
 
         # Prepare data access

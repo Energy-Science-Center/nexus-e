@@ -1,6 +1,23 @@
+from collections.abc import Iterable, Mapping
+
 from pyomo.environ import *
 import numpy as np
 import math 
+
+from .row_limits import between
+
+
+def per_unit_by_hour(
+    power_MW: Mapping[int, Mapping[int, float]], bus_ids: Iterable[int], n_hours: int, baseMVA: float,
+) -> dict[int, dict[int, float]]:
+    """Return {bus: {hour: power per unit}} for set_flexibility; a bus without a profile gets zeros."""
+    no_load = dict.fromkeys(range(n_hours), 0)
+    by_bus = {}
+    for bus_id in bus_ids:
+        profile = power_MW.get(bus_id, no_load)
+        by_bus[bus_id] = {hour: profile[hour] / baseMVA for hour in range(n_hours)}
+    return by_bus
+
 
 class DC_PowerFlow_TrafoFlex(object):
     """
@@ -89,7 +106,7 @@ class DC_PowerFlow_TrafoFlex(object):
             self.model.V_angleCon = Constraint(
                 self.model.Buses,
                 self.model.TimePeriods,
-                rule=lambda m,b,t: -np.pi/4 <= m.V_angle[b,t] <= np.pi/4)
+                rule=lambda m,b,t: between(-np.pi/4, m.V_angle[b,t], np.pi/4))
             self.model.V_angle_0 = Constraint(
                 self.model.TimePeriods,
                 rule=lambda m,t: m.V_angle[slack_bus,t] == 0)
@@ -105,7 +122,7 @@ class DC_PowerFlow_TrafoFlex(object):
         self.model.V_angleCon = Constraint(
             self.model.Buses,
             self.model.TimePeriods,
-            rule=lambda m,b,t: -np.pi/4 <= m.V_angle[b,t] <= np.pi/4) #From "Transmission Expansion Planning: A mixed-integer approach" --> max angle diff between sending and receiving node is 20 deg (pi/9)
+            rule=lambda m,b,t: between(-np.pi/4, m.V_angle[b,t], np.pi/4)) #From "Transmission Expansion Planning: A mixed-integer approach" --> max angle diff between sending and receiving node is 20 deg (pi/9)
         self.model.V_angle_0 = Constraint(
             self.model.TimePeriods,
             rule=lambda m,t: m.V_angle[slack_bus,t] == 0)
@@ -151,7 +168,7 @@ class DC_PowerFlow_TrafoFlex(object):
         self.model.ActivePowerCon = Constraint(
             self.model.Lines,
             self.model.TimePeriods,
-            rule=lambda m,l,t: -m.line_power_limit_backward_direction[l] <= m.ActivePower[l,t] <= m.line_power_limit_forward_direction[l])
+            rule=lambda m,l,t: between(-m.line_power_limit_backward_direction[l], m.ActivePower[l,t], m.line_power_limit_forward_direction[l]))
 
     def set_flexibility(self, max_shift_hourly, max_shift_daily, max_up_shift_hourly_emob, max_down_shift_hourly_emob, max_shift_daily_emob, emob_demand, max_up_shift_hourly_heatpump, max_down_shift_hourly_heatpump, max_p_hourly_heatpump, heatpump_demand, baseMVA, num_days, tpRes):
         # sets constraints for load shifting

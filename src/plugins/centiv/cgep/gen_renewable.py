@@ -3,6 +3,8 @@ from pyomo.environ import *  # @UnusedWildImport
 
 import math
 import numpy as np
+from .row_limits import between
+
 
 class RenewableGenerators:
     def __init__(self, state, gens):
@@ -38,7 +40,7 @@ class RenewableGenerators:
         self.model.PowerHydroCon = Constraint(
             GENS,
             self.model.TimePeriods,
-            rule=lambda m,g,t: 0 <= m.PowerGenerated[g,t] <= m.CapacityFactorHydro[g,t] * m.PmaxHydro[g])
+            rule=lambda m,g,t: between(0, m.PowerGenerated[g,t], m.CapacityFactorHydro[g,t] * m.PmaxHydro[g]))
 
     """
     sets the constraints for solar PV using hourly PV Capacity Factor for each power plant
@@ -56,7 +58,7 @@ class RenewableGenerators:
         self.model.PowerCFPVCon = Constraint(
             GENS,
             self.model.TimePeriods,
-            rule=lambda m,g,t: 0 <= m.PowerGenerated[g,t] <= m.CapacityFactorPV[g,t] * m.MaxPowerPV[g])
+            rule=lambda m,g,t: between(0, m.PowerGenerated[g,t], m.CapacityFactorPV[g,t] * m.MaxPowerPV[g]))
         
     """
     sets the constraints for solar PV using hourly production profile
@@ -70,7 +72,7 @@ class RenewableGenerators:
         self.model.PowerProdPVCon = Constraint(
             GENS,
             self.model.TimePeriods,
-            rule=lambda m,g,t: 0 <= m.PowerGenerated[g,t] <= m.PowerProductionPV[g,t])
+            rule=lambda m,g,t: between(0, m.PowerGenerated[g,t], m.PowerProductionPV[g,t]))
     
     """
     sets the constraints for wind power generation using using hourly Capacity Factor for each power plant
@@ -88,7 +90,7 @@ class RenewableGenerators:
         self.model.PowerCFWindCon = Constraint(
             GENS,
             self.model.TimePeriods,
-            rule=lambda m,g,t: 0 <= m.PowerGenerated[g,t] <= m.CapacityFactorWind[g,t] * m.MaxPowerWind[g])
+            rule=lambda m,g,t: between(0, m.PowerGenerated[g,t], m.CapacityFactorWind[g,t] * m.MaxPowerWind[g]))
 
     """
     sets the constraints for wind power generation using hourly production profile
@@ -102,7 +104,7 @@ class RenewableGenerators:
         self.model.PowerProdWindCon = Constraint(
             GENS,
             self.model.TimePeriods,
-            rule=lambda m,g,t: 0 <= m.PowerGenerated[g,t] <= m.PowerProductionWind[g,t])
+            rule=lambda m,g,t: between(0, m.PowerGenerated[g,t], m.PowerProductionWind[g,t]))
     
     """
     sets the equations for wind power production using linearized power curve (this formulation requires hourly wind speeds and turbine specs)
@@ -174,7 +176,7 @@ class RenewableGenerators:
         self.model.PowerCFWindNewCon = Constraint(
             GENS,
             self.model.TimePeriods,
-            rule=lambda m,g,t: 0 <= m.PowerGenerated[g,t] <= m.CapacityFactorWind[g,t] * m.PmaxWind1[g])
+            rule=lambda m,g,t: between(0, m.PowerGenerated[g,t], m.CapacityFactorWind[g,t] * m.PmaxWind1[g]))
                   
     """
     post-processing routines

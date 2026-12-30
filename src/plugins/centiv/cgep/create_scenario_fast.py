@@ -3,6 +3,7 @@ import copy
 from dataclasses import dataclass, asdict, field
 import dataclasses
 import datetime
+import gc
 import glob
 import json
 import logging
@@ -49,9 +50,10 @@ from .hydro_cascade_setup import (
 from .reserves import Reserves
 from .save_results import SaveResults
 from .save_results import saveVarParDuals, saveSelectedStats, saveMappingFiles, saveFleetCapacityDuals, saveMinLocalGenDuals
-from .system_state import SystemState
+from .system_state import DEFAULT_RESOLVE_SOLVER_OPTIONS, DEFAULT_SOLVER_OPTIONS, SystemState, solver_parameters
 
 from . import fleet_capacity
+from . import matrix_handover
 from . import min_local_gen
 from . import fuel_price_override
 
@@ -245,6 +247,21 @@ class Config():
     """Gurobi parameters for the main solve that replace entries of
     system_state.DEFAULT_SOLVER_OPTIONS, e.g. {"BarConvTol": 1e-8, "NumericFocus": 3}"""
 
+    pass_model_to_gurobi_as_matrix: bool = True
+    """Pass the model to Gurobi as one sparse matrix instead of row by row through Pyomo's gurobi_direct,
+    in the main solve and in the market re-solve: the same model, built much faster. Needs a model
+    without integer variables (continvest_required, continvestnuclear_required, contnuclear_required)."""
+
+    rescale_model_before_solve: bool = True
+    """Scale rows and columns by powers of two before the main solve and the market re-solve, and values
+    and duals back after each, so the coefficients Gurobi sees span fewer orders of magnitude.
+    Needs pass_model_to_gurobi_as_matrix."""
+
+    pause_garbage_collection: bool = True
+    """Switch Python's garbage collector off from the model build to the end of the main solve, and again
+    from fixing the investments to the end of the market re-solve. Saves build time, results unchanged;
+    switch it off when memory is short, as cyclic garbage then stays until the pause ends."""
+
     resolve_solver_options: dict[str, float | int | str] = field(default_factory=dict)
     """Gurobi parameters for the LP re-solve that replace entries of
     system_state.DEFAULT_RESOLVE_SOLVER_OPTIONS"""
@@ -307,6 +324,21 @@ class Config():
 
     Reservoirs without an entry are assigned to individual groups.
     """
+
+    def __post_init__(self) -> None:
+        if self.rescale_model_before_solve and not self.pass_model_to_gurobi_as_matrix:
+            raise matrix_handover.SolverSettingsError(
+                "rescale_model_before_solve = True needs pass_model_to_gurobi_as_matrix = True: "
+                "only the matrix hand-over to Gurobi rescales.")
+        integer_settings = [name for name, continuous in (
+            ("continvest_required", self.continvest_required),
+            ("continvestnuclear_required", self.continvestnuclear_required),
+            ("contnuclear_required", self.contnuclear_required)) if not continuous]
+        if self.pass_model_to_gurobi_as_matrix and integer_settings:
+            raise matrix_handover.SolverSettingsError(
+                f"pass_model_to_gurobi_as_matrix = True needs a model without integer variables, but "
+                f"{', '.join(integer_settings)} = False. Set pass_model_to_gurobi_as_matrix = False to solve "
+                f"through Pyomo.")
 
 
 class DataImport(object):
@@ -2190,6 +2222,8 @@ class DataImport(object):
         baseMVA = list({k:self.network_info[k]['baseMVA'] for k in range(len(self.network_info))}.values())[0]
 
         #12.Set up the cost optimization (here we have all constraints related to operation of the different generator types)
+        if config.pause_garbage_collection:
+            gc.disable()
         opt = SystemState(num_generators = len(self.generators), num_snaphots = self.timeperiods)
         print('-----Number of Generators------------------------')
         print(len(self.generators))
@@ -3256,8 +3290,18 @@ class DataImport(object):
         else:
         """
 
+        logging.info("build sections in minutes: %s", duration_log_dict)
         print("Solving the model...")
-        opt.solve_linear(threads=config.threads, options=config.solver_options)
+        # Gurobi's figures of the last solve through the hand-over, for selected_stats.csv
+        handover_report: matrix_handover.SolveReport | None = None
+        if config.pass_model_to_gurobi_as_matrix:
+            handover_report = matrix_handover.solve(
+                opt.model, solver_parameters(config.threads, DEFAULT_SOLVER_OPTIONS, config.solver_options),
+                rescale=config.rescale_model_before_solve)
+        else:
+            opt.solve_linear(threads=config.threads, options=config.solver_options)
+        if config.pause_garbage_collection:
+            gc.enable()
         print('-------------------------------------------------')
 
         if hydrocasc is not None and not config.disable_reserves:
@@ -3794,6 +3838,8 @@ class DataImport(object):
         NET_built = [item for item in net if item not in units_not_built]
         
         if config.force_resolve_market_stage:
+            if config.pause_garbage_collection:
+                gc.disable()
             #fix all binary variables (UC and investments in conventional units and/or transmission lines) as well as all continuous variables relating to investments in continuous generators/storages
             UnitsBuilt = cg_CH_noUC.get_gens_built()
             for Id, value in UnitsBuilt.items():
@@ -4027,7 +4073,15 @@ class DataImport(object):
                         {k:self.generators[k]['Conv_methdac_co2'] for k in P2X_built},
                         baseMVA))
             opt.activate_obj2()
-            opt.solve_linear_LP(threads=config.threads, options=config.resolve_solver_options)
+            if config.pass_model_to_gurobi_as_matrix:
+                handover_report = matrix_handover.solve(
+                    opt.model,
+                    solver_parameters(config.threads, DEFAULT_RESOLVE_SOLVER_OPTIONS, config.resolve_solver_options),
+                    rescale=config.rescale_model_before_solve)
+            else:
+                opt.solve_linear_LP(threads=config.threads, options=config.resolve_solver_options)
+            if config.pause_garbage_collection:
+                gc.enable()
 
             if hydrocasc is not None and not config.disable_reserves:
                 log_cascade_reserve_diagnostics(hydrocasc)
@@ -5313,6 +5367,7 @@ class DataImport(object):
                 'export_raw_model_details': config.export_raw_model_details,
                 'export_parquet': config.export_parquet,
             },
+            handover_report=handover_report,
         )
 
 class CentIvModule(Plugin):
@@ -5372,7 +5427,13 @@ class CentIvModule(Plugin):
             self.model.close_database()
 
         logging.debug("Starting GetOptimization")
-        self.model.GetOptimization(self.config)
+        collector_was_enabled = gc.isenabled()
+        try:
+            self.model.GetOptimization(self.config)
+        finally:
+            # GetOptimization pauses the collector (pause_garbage_collection); an error must not leave it off.
+            if collector_was_enabled:
+                gc.enable()
         duration_dict['GetOptimization'] = (time.time() - start_time)/60
         logging.debug("GetOptimization took " + str(duration_dict['GetOptimization']) + " minutes")
 

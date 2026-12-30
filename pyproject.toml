@@ -67,6 +67,7 @@ nexus-e = "nexus_e.app:main"
 
 [tool.pytest.ini_options]
 testpaths = ["tests/unit_tests/"]
+markers = ["requires_gurobi: solves a model with Gurobi; skipped when gurobipy finds no licence"]
 log_cli = true
 log_cli_level = "DEBUG"
 log_cli_format = "%(asctime)s %(levelname)s %(message)s"

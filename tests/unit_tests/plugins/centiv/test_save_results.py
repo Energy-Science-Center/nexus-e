@@ -5,8 +5,14 @@ import numpy as np
 import pandas as pd
 import pyarrow.parquet as pq
 import pytest
+from pyomo.environ import Constraint
+from pyomo.opt import SolverFactory
 
-from plugins.centiv.cgep.save_results import SaveResults
+import plugins.centiv.cgep.matrix_handover as matrix_handover
+from plugins.centiv.cgep.save_results import SaveResults, saveSelectedStats
+from plugins.centiv.cgep.system_state import SystemState
+
+RUN_SETTINGS = {"last_stage": "operation"}
 
 
 def read_labelled(folder: Path | str, parquet_filename: str) -> tuple[pd.DataFrame, dict | None]:
@@ -106,3 +112,42 @@ class TestPlainFrame:
         assert written.columns[0] == "hour"
         assert list(written["hour"]) == [0, 1, 2]
         assert list(written["plant_a"]) == [1.0, 2.0, 3.0]
+
+
+def read_selected_stats(folder: Path) -> pd.Series:
+    """Return selected_stats.csv as one text value per statistic, as the file holds it."""
+    return pd.read_csv(folder / "selected_stats.csv", index_col=0, dtype=str)["Value"]
+
+
+class TestSaveSelectedStats:
+    def test_writes_the_figures_of_a_matrix_handover_solve(self, tmp_path: Path) -> None:
+        # Arrange
+        state = SystemState(1, 1)
+        report = matrix_handover.SolveReport(runtime_s=12.5, barrier_iterations=69, objective_value=162_000.0)
+
+        # Act
+        saveSelectedStats(state, {}, str(tmp_path), RUN_SETTINGS, handover_report=report)
+
+        # Assert: the hand-over returns a report only for an optimal solve
+        stats = read_selected_stats(tmp_path)
+        assert stats["Termination_Condition"] == "optimal"
+        assert stats["Solver_Status"] == "ok"
+        assert float(stats["solve_time"]) == report.runtime_s
+        assert int(stats["barrier_iterations"]) == report.barrier_iterations
+        assert float(stats["Objective_Value"]) == report.objective_value
+
+    @pytest.mark.requires_gurobi
+    def test_writes_the_solve_time_of_a_pyomo_solve(self, tmp_path: Path) -> None:
+        # Arrange: a solve through Pyomo leaves its results on the SystemState, as solve_linear_LP does
+        state = SystemState(1, 1)
+        state.model.Need = Constraint(expr=state.model.PowerGenerated[0, 0] >= 1)
+        state.set_objective_function_LP(state.model.PowerGenerated[0, 0])
+        state.results = SolverFactory("gurobi_direct").solve(state.model)
+
+        # Act
+        saveSelectedStats(state, {}, str(tmp_path), RUN_SETTINGS, handover_report=None)
+
+        # Assert
+        stats = read_selected_stats(tmp_path)
+        assert stats["Termination_Condition"] == "optimal"
+        assert float(stats["solve_time"]) == pytest.approx(state.results.solver.wallclock_time, rel=1e-12)
